@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
+from html.parser import HTMLParser
 
 import pytest
 from fastapi.testclient import TestClient
@@ -128,3 +129,73 @@ def test_dashboard_shows_every_service(client: TestClient) -> None:
     assert "GitHub API" in response.text
     assert "99.17 %" in response.text
     assert "No data yet" in response.text
+    assert visible_rows(response.text) == ["GitHub API", "Fresh service"]
+
+
+@pytest.mark.parametrize(
+    ("query", "expected"),
+    [
+        ("github", ["GitHub API"]),  # by name, any case
+        ("FRESH.EXAMPLE", ["Fresh service"]),  # by URL
+        ("  https://  ", ["GitHub API", "Fresh service"]),  # surrounding spaces are ignored
+        ("", ["GitHub API", "Fresh service"]),
+    ],
+)
+def test_dashboard_search_hides_services_that_do_not_match(
+    client: TestClient, query: str, expected: list[str]
+) -> None:
+    response = client.get("/", params={"q": query})
+
+    assert response.status_code == 200
+    assert visible_rows(response.text) == expected
+    assert "No services match" not in visible_text(response.text)
+
+
+def test_dashboard_search_without_matches(client: TestClient) -> None:
+    response = client.get("/", params={"q": "<script>alert(1)</script>"})
+
+    assert visible_rows(response.text) == []
+    assert "No services match “<script>alert(1)</script>”" in visible_text(response.text)
+    assert "<script>alert(1)" not in response.text  # the query is escaped, never markup
+
+
+def test_dashboard_rejects_an_overlong_search(client: TestClient) -> None:
+    assert client.get("/", params={"q": "x" * 201}).status_code == 422
+
+
+class _Rows(HTMLParser):
+    """Collects the service rows of the dashboard and the text a browser would show."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.visible: list[str] = []
+        self.text: list[str] = []
+        self._hidden_depth = 0  # > 0 inside a hidden element or a script
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        attributes = dict(attrs)
+        hidden = "hidden" in attributes or tag == "script"
+        if tag == "tr" and "data-name" in attributes and not hidden:
+            self.visible.append(attributes["data-name"] or "")
+        if self._hidden_depth or hidden:
+            self._hidden_depth += 1
+
+    def handle_endtag(self, tag: str) -> None:
+        if self._hidden_depth:
+            self._hidden_depth -= 1
+
+    def handle_data(self, data: str) -> None:
+        if not self._hidden_depth:
+            self.text.append(data)
+
+
+def visible_rows(html: str) -> list[str]:
+    parser = _Rows()
+    parser.feed(html)
+    return parser.visible
+
+
+def visible_text(html: str) -> str:
+    parser = _Rows()
+    parser.feed(html)
+    return "".join(parser.text)

@@ -3,7 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta http-equiv="refresh" content="30">
+  <!-- With scripts on, the page script refreshes instead, without interrupting a search. -->
+  <noscript><meta http-equiv="refresh" content="30"></noscript>
   <title>Service Monitor</title>
   <style>
     :root {
@@ -27,10 +28,14 @@
     .table-wrap { background: var(--card); border: 1px solid var(--line); border-radius: 10px;
                   overflow-x: auto; }
     table { width: 100%; border-collapse: collapse; }
-    th, td { padding: 10px 14px; text-align: left; border-bottom: 1px solid var(--line);
-             white-space: nowrap; }
+    .search { display: flex; align-items: center; gap: 12px; margin: 0 0 12px; }
+    .search input { flex: 0 1 360px; padding: 8px 12px; font: inherit; color: inherit;
+                     background: var(--card); border: 1px solid var(--line); border-radius: 8px; }
+    .search input:focus { outline: 2px solid #93c5fd; outline-offset: -1px; }
+    th, td { padding: 10px 14px; text-align: left; white-space: nowrap; }
+    /* Rows are separated by a top border, so hiding any row by a search leaves no stray line. */
+    td { border-top: 1px solid var(--line); }
     th { font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
-    tr:last-child td { border-bottom: 0; }
     td.num { text-align: right; font-variant-numeric: tabular-nums; }
     .url { font-size: 12px; color: var(--muted); }
     .error { white-space: normal; color: var(--down); font-size: 12px; }
@@ -60,6 +65,17 @@
     <div class="count"><b style="color: var(--down)">{{ down }}</b><span class="muted">down</span></div>
   </section>
 
+  {% if services %}
+  {% set shown = services | length - hidden_ids | length %}
+  <form class="search" method="get" role="search">
+    <input id="search" type="search" name="q" value="{{ query }}" maxlength="200"
+           placeholder="Search by name or URL" aria-label="Search services by name or URL"
+           autocomplete="off">
+    {% if window_hours != 24 %}<input type="hidden" name="window_hours" value="{{ window_hours }}">{% endif %}
+    <span id="search-count" class="muted" aria-live="polite">{% if query %}{{ shown }} of {{ services | length }}{% endif %}</span>
+  </form>
+  {% endif %}
+
   <div class="table-wrap">
     {% if services %}
     <table>
@@ -77,7 +93,7 @@
       </thead>
       <tbody>
         {% for s in services %}
-        <tr>
+        <tr data-name="{{ s.name }}" data-url="{{ s.url }}"{% if s.id in hidden_ids %} hidden{% endif %}>
           <td>
             <div>{{ s.name }}</div>
             <div class="url">{{ s.url }}</div>
@@ -96,6 +112,9 @@
           <td>{{ s.last_checked_at.strftime("%Y-%m-%d %H:%M:%S") if s.last_checked_at else "–" }}</td>
         </tr>
         {% endfor %}
+        <tr id="no-matches"{% if shown > 0 %} hidden{% endif %}>
+          <td colspan="8" class="empty muted">No services match “<span id="no-matches-query">{{ query }}</span>”.</td>
+        </tr>
       </tbody>
     </table>
     {% else %}
@@ -103,5 +122,66 @@
     {% endif %}
   </div>
 </main>
+<script>
+  (() => {
+    const REFRESH_MS = 30000;
+    const FOCUS_KEY = "service-monitor:search-focused";
+    const input = document.getElementById("search");
+    let timer = setTimeout(refresh, REFRESH_MS);
+
+    function refresh() {
+      // The search is in the URL already; keep the cursor in the box if the user was in it.
+      sessionStorage.setItem(FOCUS_KEY, input && document.activeElement === input ? "1" : "");
+      location.reload();
+    }
+
+    if (!input) return;  // no services configured, nothing to search
+
+    const rows = [...document.querySelectorAll("tr[data-name]")];
+    const count = document.getElementById("search-count");
+    const noMatches = document.getElementById("no-matches");
+    const noMatchesQuery = document.getElementById("no-matches-query");
+
+    function applySearch() {
+      const query = input.value.trim();
+      const needle = query.toLowerCase();
+      let shown = 0;
+      for (const row of rows) {
+        const match = row.dataset.name.toLowerCase().includes(needle)
+          || row.dataset.url.toLowerCase().includes(needle);
+        row.hidden = !match;
+        if (match) shown += 1;
+      }
+      count.textContent = query ? `${shown} of ${rows.length}` : "";
+      noMatches.hidden = shown > 0;
+      noMatchesQuery.textContent = query;
+
+      // Keep the search in the address, so a refresh or a shared link shows the same rows.
+      const url = new URL(location.href);
+      if (query) url.searchParams.set("q", query); else url.searchParams.delete("q");
+      history.replaceState(null, "", url);
+    }
+
+    input.addEventListener("input", () => {
+      applySearch();
+      // Do not reload the page under someone who is typing.
+      clearTimeout(timer);
+      timer = setTimeout(refresh, REFRESH_MS);
+    });
+    input.addEventListener("keydown", (event) => {
+      if (event.key === "Escape" && input.value) {
+        input.value = "";
+        applySearch();
+      }
+    });
+    input.form.addEventListener("submit", (event) => event.preventDefault());
+
+    if (sessionStorage.getItem(FOCUS_KEY)) {
+      sessionStorage.removeItem(FOCUS_KEY);
+      input.focus();
+      input.setSelectionRange(input.value.length, input.value.length);
+    }
+  })();
+</script>
 </body>
 </html>

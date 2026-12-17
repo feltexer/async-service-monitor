@@ -22,7 +22,8 @@ Jinja2 · Docker Compose · pytest · GitHub Actions
   index for the time-range queries, and `LATERAL` joins with `percentile_cont` for the statistics.
 - **Alerts on state changes.** Up → down and down → up are logged and, optionally, posted to a
   Slack-compatible webhook. A broken webhook or a database outage never stops the monitoring.
-- **API and dashboard.** FastAPI with OpenAPI docs at `/docs`, plus a server-rendered dashboard.
+- **API and dashboard.** FastAPI with OpenAPI docs at `/docs`, plus a server-rendered dashboard
+  with a search box that filters services by name or URL as you type.
 - **One container.** The scheduler runs inside the FastAPI lifespan and shuts down cleanly.
 
 ## Architecture
@@ -118,7 +119,7 @@ A service removed from the file is marked inactive; its history stays in the dat
 
 | Method | Path | Returns |
 |---|---|---|
-| `GET` | `/` | The dashboard (HTML) |
+| `GET` | `/?q=github` | The dashboard (HTML); `q` keeps only services whose name or URL contains it |
 | `GET` | `/health` | `{"status": "ok"}`, or 503 when the database is unreachable |
 | `GET` | `/api/services?window_hours=24` | Every active service: latest check, uptime %, p95 latency |
 | `GET` | `/api/services/{id}/checks?limit=50` | The latest checks of one service, newest first |

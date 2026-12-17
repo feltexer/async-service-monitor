@@ -119,9 +119,29 @@ async def service_checks(
 
 @router.get("/", response_class=HTMLResponse, include_in_schema=False)
 async def dashboard(
-    request: Request, repository: RepositoryDep, window_hours: WindowHours = 24
+    request: Request,
+    repository: RepositoryDep,
+    window_hours: WindowHours = 24,
+    q: Annotated[str, Query(max_length=200)] = "",
 ) -> HTMLResponse:
     services = await repository.summaries(timedelta(hours=window_hours))
+    query = q.strip()
+    # Every row is rendered and the ones that do not match are hidden, so the page script can
+    # filter as the user types; without the script the search still works on submit.
+    hidden_ids = {service.id for service in services if not matches(service, query)}
     return TEMPLATES.TemplateResponse(
-        request, "dashboard.html", {"services": services, "window_hours": window_hours}
+        request,
+        "dashboard.html",
+        {
+            "services": services,
+            "window_hours": window_hours,
+            "query": query,
+            "hidden_ids": hidden_ids,
+        },
     )
+
+
+def matches(service: ServiceSummary, query: str) -> bool:
+    """Case-insensitive substring search in the name or the URL, as the dashboard script does."""
+    needle = query.lower()
+    return needle in service.name.lower() or needle in service.url.lower()
