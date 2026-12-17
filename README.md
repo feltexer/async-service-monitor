@@ -33,7 +33,8 @@ Jinja2 · Docker Compose · pytest · GitHub Actions
   Slack-compatible webhook. A broken webhook or a database outage never stops the monitoring.
 - **API and dashboard.** FastAPI with OpenAPI docs at `/docs`, plus a server-rendered dashboard:
   uptime bars and a latency sparkline per service over the last hour, day or week, the services
-  that are down listed first, and a search and status filter that work as you type.
+  that are down listed first, a search and status filter that work as you type, and a light and
+  a dark theme: the system's until you pick one with the switch.
 - **Manage services from the page.** Add a service or remove it on the dashboard (or through
   the API); it is checked at once, with no restart, and kept in PostgreSQL across restarts.
 - **One container.** The scheduler runs inside the FastAPI lifespan and shuts down cleanly.
