@@ -201,6 +201,7 @@ ruff check . && mypy      # lint and strict type checking
 | A failed database write is logged, not raised | Monitoring has to keep running, and alerting, while the database is unavailable |
 | Scheduler inside the FastAPI lifespan | One process and one container; start and shutdown are handled in one place |
 | Raw SQL with asyncpg instead of an ORM | Two tables, a few queries: the SQL stays visible and the statistics use PostgreSQL features directly |
+| The dashboard's fonts are served by the app | The page loads nothing from other sites: it works without internet access, and visitors are not reported to a font CDN. Geist is under the SIL Open Font License, included next to the files |
 
 ## Roadmap
 
