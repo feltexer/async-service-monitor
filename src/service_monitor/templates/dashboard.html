@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="color-scheme" content="dark">
+  <meta name="color-scheme" content="light dark">
   <!-- With scripts on, the page script refreshes instead, without interrupting a search. -->
   <noscript><meta http-equiv="refresh" content="30"></noscript>
   <title>{% if overview.down %}({{ overview.down }} down) {% endif %}Service Monitor</title>
@@ -12,6 +12,14 @@
        Fonts are fetched in CORS mode, so the preloads need crossorigin to be reused. -->
   <link rel="preload" href="/static/fonts/Geist-Variable.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="/static/fonts/GeistMono-Variable.woff2" as="font" type="font/woff2" crossorigin>
+  <script>
+    // The theme picked with the switch, set before the first paint so that a reload never flashes
+    // the other one. With none picked, the page follows the system.
+    try {
+      const theme = localStorage.getItem("service-monitor:theme");
+      if (theme === "light" || theme === "dark") document.documentElement.dataset.theme = theme;
+    } catch {}  // storage blocked: follow the system
+  </script>
   <style>
     @font-face {
       font-family: "Geist"; font-style: normal; font-weight: 100 900; font-display: swap;
@@ -21,18 +29,49 @@
       font-family: "Geist Mono"; font-style: normal; font-weight: 100 900; font-display: swap;
       src: url("/static/fonts/GeistMono-Variable.woff2") format("woff2");
     }
+    /* Each color is light-dark(light theme, dark theme). color-scheme picks the side: the system's
+       until the switch sets data-theme. */
     :root {
-      --bg: #0a0b0d; --surface: #111318; --sunken: #0e1014; --raised: #1b1f25; --hover: #14171c;
-      --line: #1f2329; --line-strong: #2a2f37; --text: #e6e8eb; --muted: #8a919c;
-      --accent: #7c8cff; --accent-hover: #96a3ff; --on-accent: #0a0b0d; --link: #b4bcff;
-      --up: #4ade80; --up-bg: rgb(74 222 128 / 10%); --up-bar: #2e9e5b;
-      --down: #ff8a80; --down-bg: rgb(255 107 94 / 14%); --down-bar: #ff6b5e;
-      --partial-bar: #d29922; --none: #a3aab5; --none-bg: #1b1f25; --none-bar: #2a2f37;
+      color-scheme: light dark;
+      --bg: light-dark(#f7f8fa, #0a0b0d);
+      --surface: light-dark(#ffffff, #111318);
+      --sunken: light-dark(#f9fafb, #0e1014);
+      --raised: light-dark(#f1f3f5, #1b1f25);
+      --selected: light-dark(#e8ebef, #22262e);
+      --hover: light-dark(#f7f8fa, #14171c);
+      --line: light-dark(#e4e7eb, #1f2329);
+      --line-strong: light-dark(#d3d8de, #2a2f37);
+      --row-line: light-dark(#eceef1, #1c2027);
+      --shadow: light-dark(rgb(16 24 40 / 5%), transparent);
+      --text: light-dark(#111418, #e6e8eb);
+      --muted: light-dark(#5f6672, #8a919c);
+      --accent: light-dark(#4f5bd5, #7c8cff);
+      --accent-hover: light-dark(#4350c4, #96a3ff);
+      --on-accent: light-dark(#ffffff, #0a0b0d);
+      --link: light-dark(#4350c4, #b4bcff);
+      --link-hover: light-dark(#2f3aa8, #d6dbff);
+      --up: light-dark(#13723a, #4ade80);
+      --up-bg: light-dark(rgb(22 163 74 / 10%), rgb(74 222 128 / 10%));
+      --up-bar: #2e9e5b;
+      --down: light-dark(#c4302b, #ff8a80);
+      --down-bg: light-dark(rgb(229 72 77 / 10%), rgb(255 107 94 / 14%));
+      --down-bar: light-dark(#e5484d, #ff6b5e);
+      --partial-bar: light-dark(#c27c00, #d29922);
+      --none: light-dark(#5f6672, #a3aab5);
+      --none-bg: light-dark(#eef0f3, #1b1f25);
+      --none-bar: light-dark(#dde1e6, #2a2f37);
+      --track: light-dark(#eceef2, #0e1014);
+      --knob: light-dark(#ffffff, #323843);
+      --knob-shadow: light-dark(rgb(16 24 40 / 18%), rgb(0 0 0 / 45%));
+      --sun: #c27c00;
+      --moon: #b4bcff;
       --radius: 14px;
       --sans: "Geist", ui-sans-serif, system-ui, -apple-system, "Segoe UI Variable", "Segoe UI",
               Roboto, sans-serif;
       --mono: "Geist Mono", ui-monospace, "SF Mono", "Cascadia Mono", Consolas, monospace;
     }
+    :root[data-theme="light"] { color-scheme: light; }
+    :root[data-theme="dark"] { color-scheme: dark; }
     * { box-sizing: border-box; }
     [hidden] { display: none !important; }
     body {
@@ -44,7 +83,7 @@
       display: flex; flex-direction: column; gap: 24px;
     }
     a { color: var(--link); text-decoration: none; }
-    a:hover { color: #d6dbff; }
+    a:hover { color: var(--link-hover); }
     :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
     svg { flex: none; }
     .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden;
@@ -54,25 +93,39 @@
     header { display: flex; flex-wrap: wrap; align-items: center; gap: 16px; }
     .brand { display: flex; align-items: center; gap: 12px; }
     .logo { width: 36px; height: 36px; display: grid; place-items: center; color: var(--accent);
-            background: var(--hover); border: 1px solid #262b33; border-radius: 10px; }
+            background: var(--surface); border: 1px solid var(--line-strong); border-radius: 10px; }
     h1 { margin: 0; font-size: 16px; font-weight: 600; letter-spacing: -0.01em; }
     .subtitle { margin: 0; font-size: 12px; color: var(--muted); }
     .header-actions { margin-left: auto; display: flex; flex-wrap: wrap; align-items: center;
                       gap: 12px; }
     .segmented { display: flex; padding: 3px; background: var(--surface);
-                 border: 1px solid var(--line); border-radius: 10px; }
+                 border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 1px 2px var(--shadow); }
     .segmented a { height: 32px; padding: 0 12px; display: inline-flex; align-items: center;
                    border-radius: 7px; color: var(--muted); }
     .segmented a:hover { color: var(--text); }
-    .segmented a[aria-current] { background: #22262e; color: var(--text); font-weight: 500; }
+    .segmented a[aria-current] { background: var(--selected); color: var(--text); font-weight: 500; }
     .docs { padding: 0 8px; font-size: 13px; }
+
+    /* The theme switch: its knob covers the sun in the light theme and the moon in the dark. */
+    .theme-switch { position: relative; width: 60px; height: 32px; padding: 0; flex: none;
+                    background: var(--track); border: 1px solid var(--line); border-radius: 999px; }
+    .theme-switch .knob { position: absolute; top: 3px; left: 3px; width: 24px; height: 24px;
+                          background: var(--knob); border-radius: 50%;
+                          box-shadow: 0 1px 3px var(--knob-shadow); }
+    .theme-switch svg { position: absolute; top: 8px; width: 14px; height: 14px; color: var(--muted); }
+    .theme-switch .sun { left: 8px; }
+    .theme-switch .moon { left: 36px; }
+    .theme-switch:hover svg { color: var(--text); }
+    .theme-switch[aria-checked="false"] .sun { color: var(--sun); }
+    .theme-switch[aria-checked="true"] .knob { transform: translateX(28px); }
+    .theme-switch[aria-checked="true"] .moon { color: var(--moon); }
 
     button { font: inherit; color: inherit; cursor: pointer; }
     button:disabled { opacity: .6; cursor: default; }
     .btn { height: 40px; padding: 0 16px; display: inline-flex; align-items: center; gap: 6px;
            background: var(--raised); border: 1px solid var(--line-strong); border-radius: 10px;
            font-weight: 500; }
-    .btn:hover:not(:disabled) { background: #22262e; }
+    .btn:hover:not(:disabled) { background: var(--selected); }
     .btn.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent);
                    font-weight: 600; }
     .btn.primary:hover:not(:disabled) { background: var(--accent-hover); }
@@ -81,7 +134,8 @@
     .summary { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
                gap: 12px; }
     .tile { min-width: 0; padding: 16px 20px; display: flex; flex-direction: column; gap: 4px;
-            background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); }
+            background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius);
+            box-shadow: 0 1px 2px var(--shadow); }
     .tile-label { font-size: 12px; color: var(--muted); }
     .tile-value { font-size: 30px; font-weight: 600; line-height: 1.35; letter-spacing: -0.03em;
                   font-variant-numeric: tabular-nums; }
@@ -93,7 +147,7 @@
 
     /* Add a service */
     .panel { padding: 20px; background: var(--surface); border: 1px solid var(--line);
-             border-radius: var(--radius); }
+             border-radius: var(--radius); box-shadow: 0 1px 2px var(--shadow); }
     .panel h2 { margin: 0 0 14px; font-size: 14px; font-weight: 600; }
     .fields { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px; }
     .fields label { display: flex; flex-direction: column; gap: 6px; font-size: 12px;
@@ -115,7 +169,7 @@
     .search { flex: 0 1 340px; }
     .search-box { height: 40px; padding: 0 12px; display: flex; align-items: center; gap: 8px;
                   color: var(--muted); background: var(--surface); border: 1px solid var(--line);
-                  border-radius: 10px; }
+                  border-radius: 10px; box-shadow: 0 1px 2px var(--shadow); }
     .search-box:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
     .search-box input { flex: 1; min-width: 0; height: auto; padding: 0; background: transparent;
                         border: 0; outline: none; }
@@ -133,14 +187,14 @@
 
     /* Services table */
     .table-wrap { overflow-x: auto; background: var(--surface); border: 1px solid var(--line);
-                  border-radius: var(--radius); }
+                  border-radius: var(--radius); box-shadow: 0 1px 2px var(--shadow); }
     table { width: 100%; min-width: 1120px; border-collapse: separate; border-spacing: 0; }
     th, td { padding: 12px; text-align: left; white-space: nowrap; vertical-align: middle;
              font-weight: 400; }
     thead th { font-size: 11px; font-weight: 500; letter-spacing: .06em; text-transform: uppercase;
                color: var(--muted); background: var(--sunken); }
     /* A line above each row, none below the last: hiding rows by a filter leaves no stray line. */
-    tbody > tr > * { border-top: 1px solid #1c2027; }
+    tbody > tr > * { border-top: 1px solid var(--row-line); }
     tbody > tr:hover > * { background: var(--hover); }
     .num { text-align: right; font-variant-numeric: tabular-nums; }
     .service { display: flex; flex-direction: column; gap: 2px; }
@@ -160,7 +214,8 @@
     .bars .up { background: var(--up-bar); }
     .bars .partial { background: var(--partial-bar); }
     .bars .down { background: var(--down-bar); }
-    .bars span:hover { filter: brightness(1.3); }
+    /* Brightening would fade a bar into a light page, so a hovered bar grows instead. */
+    .bars span:hover { transform: scaleY(1.25); }
     .down .pct, .http.down { color: var(--down); }
     .spark { width: 96px; height: 28px; flex: none; }
     .spark path { fill: none; stroke: var(--accent); stroke-width: 1.5; stroke-linejoin: round;
@@ -186,6 +241,9 @@
       .btn, .chip, .segmented a, button.remove, tbody > tr > * {
         transition: background-color .12s, color .12s;
       }
+      .bars span { transition: transform .12s; }
+      .theme-switch .knob { transition: transform .22s cubic-bezier(.3, .7, .4, 1); }
+      .theme-switch svg { transition: color .22s; }
     }
     @media (max-width: 640px) {
       main { padding: 20px 16px 32px; }
@@ -217,6 +275,15 @@
         {% endfor %}
       </nav>
       <a class="docs" href="/docs">API docs</a>
+      {# Without the page script there is no switch, and the page follows the system theme. #}
+      <button id="theme-toggle" class="theme-switch" type="button" role="switch" aria-checked="false"
+              aria-label="Dark theme" hidden>
+        <span class="knob"></span>
+        <svg class="sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+             stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
+        <svg class="moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+             stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>
+      </button>
       {# Adding and removing need the page script, so their buttons appear only with it. #}
       <button id="add-toggle" type="button" class="btn primary" aria-expanded="false"
               aria-controls="add-form" hidden>
@@ -424,6 +491,29 @@
     const addToggle = document.getElementById("add-toggle");
     const addForm = document.getElementById("add-form");
     const addError = document.getElementById("add-error");
+
+    // --- Light and dark theme ------------------------------------------------------------------
+
+    // The head script applies a saved choice before the first paint; here the switch shows it.
+    const THEME_KEY = "service-monitor:theme";
+    const root = document.documentElement;
+    const themeToggle = document.getElementById("theme-toggle");
+    const systemDark = matchMedia("(prefers-color-scheme: dark)");
+    const isDark = () => (root.dataset.theme ?? (systemDark.matches ? "dark" : "light")) === "dark";
+    const showTheme = () => {
+      const dark = isDark();
+      themeToggle.setAttribute("aria-checked", String(dark));
+      themeToggle.title = dark ? "Switch to the light theme" : "Switch to the dark theme";
+    };
+    themeToggle.addEventListener("click", () => {
+      const theme = isDark() ? "light" : "dark";
+      root.dataset.theme = theme;
+      try { localStorage.setItem(THEME_KEY, theme); } catch {}  // still switches, until a reload
+      showTheme();
+    });
+    systemDark.addEventListener("change", showTheme);  // matters only while nothing is picked
+    showTheme();  // before the switch appears, so its knob does not slide on every load
+    themeToggle.hidden = false;
 
     // --- Refresh every 30 s, without getting in the way -----------------------------------------
 

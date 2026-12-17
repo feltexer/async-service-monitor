@@ -235,6 +235,16 @@ def test_the_fonts_of_the_dashboard_are_served(client: TestClient) -> None:
         assert response.content[:4] == b"wOF2"
 
 
+def test_dashboard_theme_switch_needs_the_script(client: TestClient) -> None:
+    page = client.get("/").text
+    switch = re.search(r'<button id="theme-toggle"[^>]*>', page)
+
+    assert switch is not None
+    assert 'role="switch"' in switch[0]
+    assert "hidden" in switch[0]  # shown by the page script
+    assert "color-scheme: light dark;" in page  # without the script, the system theme applies
+
+
 @pytest.mark.parametrize(
     ("query", "expected"),
     [
