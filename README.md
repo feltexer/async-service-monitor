@@ -6,6 +6,11 @@ An asynchronous uptime and latency monitor for HTTP services. It checks every se
 schedule, stores each result in PostgreSQL, alerts when a service goes down or recovers, and shows
 uptime and p95 latency through a REST API and a small dashboard.
 
+![The dashboard: summary tiles, then a row per service with its status, uptime bars and a latency sparkline for the last 24 hours, TTFB, p95 and the time of the last check](docs/dashboard.png)
+
+<sub>The dashboard with sample data: one service is down, one had a few failed checks, and one is
+waiting for its first check.</sub>
+
 **Stack:** Python 3.12 · asyncio · httpx · FastAPI · PostgreSQL 18 · asyncpg · Pydantic ·
 Jinja2 · Docker Compose · pytest · GitHub Actions
 
