@@ -3,7 +3,10 @@
 from __future__ import annotations
 
 import re
+import statistics
+from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
+from html.parser import HTMLParser
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -25,6 +28,52 @@ def site(tmp_path_factory: pytest.TempPathFactory) -> Path:
 
 def page(site: Path, name: str) -> str:
     return (site / name).read_text(encoding="utf-8")
+
+
+@dataclass
+class Row:
+    attributes: dict[str, str | None]
+    removable: bool = False
+    in_template: bool = False  # the row the page script copies for a service added on the demo
+    text: list[str] = field(default_factory=list)
+
+
+class _Rows(HTMLParser):
+    """The service rows of a page, the template row among them."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.rows: list[Row] = []
+        self._in_template = False
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        attributes = dict(attrs)
+        if tag == "template":
+            self._in_template = True
+        elif tag == "tr" and "data-name" in attributes:
+            self.rows.append(Row(attributes, in_template=self._in_template))
+        elif tag == "button" and attributes.get("class") == "remove" and self.rows:
+            self.rows[-1].removable = True
+
+    def handle_endtag(self, tag: str) -> None:
+        if tag == "template":
+            self._in_template = False
+
+    def handle_data(self, data: str) -> None:
+        if self.rows and data.strip():
+            self.rows[-1].text.append(data.strip())
+
+
+def rows(html: str) -> list[Row]:
+    parser = _Rows()
+    parser.feed(html)
+    return parser.rows
+
+
+def tile_value(html: str, tile: str) -> str:
+    match = re.search(rf'id="{tile}".*?<span class="tile-value[^"]*">\s*([^<]*)', html, re.DOTALL)
+    assert match is not None, tile
+    return match[1].strip()
 
 
 def test_builds_a_page_per_window_and_the_fonts(site: Path) -> None:
@@ -60,24 +109,63 @@ def test_window_links_lead_to_the_other_pages(site: Path) -> None:
 
 
 @pytest.mark.parametrize("name", PAGES)
-def test_pages_say_they_are_a_demo_and_change_nothing(site: Path, name: str) -> None:
+def test_pages_say_they_are_a_demo(site: Path, name: str) -> None:
     html = page(site, name)
 
     assert "Demo with sample data." in html
+    assert "The services you add or remove stay in this tab." in " ".join(html.split())
     assert f'<a href="{REPO}">' in html
     assert 'data-demo data-built-at="2026-12-17T12:00:00+00:00"' in html
-    assert 'id="add-toggle"' not in html
-    assert 'id="add-form"' not in html
-    assert 'class="remove"' not in html
     assert 'href="/docs"' not in html  # no API behind the demo
     assert 'http-equiv="refresh"' not in html
 
 
+@pytest.mark.parametrize("name", PAGES)
+def test_services_are_added_and_removed_as_on_the_live_page(site: Path, name: str) -> None:
+    html = page(site, name)
+    services = [row for row in rows(html) if not row.in_template]
+
+    assert 'id="add-toggle"' in html
+    assert 'id="add-form"' in html
+    assert "On the demo it is added to this tab only, and nothing checks it." in html
+    # As on the live page, only the services added from the dashboard can be removed from it.
+    removable = {sample.name for sample in demo.SAMPLES if sample.source == "ui"}
+    assert {row.attributes["data-name"] for row in services if row.removable} == removable
+    assert len(removable) < len(services)  # the file's services stay, so the table never empties
+
+
+@pytest.mark.parametrize("name", PAGES)
+def test_the_row_of_an_added_service_has_no_checks(site: Path, name: str) -> None:
+    [template] = [row for row in rows(page(site, name)) if row.in_template]
+
+    assert template.attributes["data-status"] == "none"
+    assert template.attributes["data-checks"] == "0"
+    assert "data-latency" not in template.attributes
+    assert template.removable
+    assert "No data yet" in template.text
+    assert "every 1 min" in template.text  # the page script puts the service's own interval here
+
+
+@pytest.mark.parametrize("name", PAGES)
+def test_the_rows_hold_what_the_tiles_are_recounted_from(site: Path, name: str) -> None:
+    # The page script recounts the tiles from the rows after a service is added or removed:
+    # from the rows as built, it has to find what the server rendered.
+    html = page(site, name)
+    services = [row.attributes for row in rows(html) if not row.in_template]
+    checks = sum(int(row["data-checks"] or 0) for row in services)
+    latencies = [float(row["data-latency"] or 0) for row in services if "data-latency" in row]
+
+    assert tile_value(html, "tile-checks") == f"{checks:,}"
+    assert tile_value(html, "tile-latency") == f"{statistics.median(latencies):,.0f}"
+    assert len(latencies) == sum(row["data-status"] == "up" for row in services)
+
+
 def test_the_demo_shows_every_state_of_a_row(site: Path) -> None:
     html = page(site, "index.html")
+    statuses = [row.attributes["data-status"] for row in rows(html) if not row.in_template]
 
-    assert html.count('<span class="pill down">Down</span>') == 1
-    assert html.count('<span class="pill none">No data yet</span>') == 1
+    assert statuses.count("down") == 1
+    assert statuses.count("none") == 1  # waiting for its first check
     assert '<span class="partial"' in html  # an hour with some failed checks
 
 
