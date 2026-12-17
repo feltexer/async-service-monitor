@@ -12,7 +12,8 @@
 [[services]]
 name = "GitHub API"
 url = "https://api.github.com"
-interval = 30
+# Without a token GitHub allows 60 requests an hour per address, then answers 403.
+interval = 300
 
 [[services]]
 name = "Python.org"

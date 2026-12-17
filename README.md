@@ -111,7 +111,7 @@ name = "GitHub API"             # unique
 url = "https://api.github.com"  # http:// or https://
 method = "GET"                  # GET or HEAD
 expected_status = 200
-interval = 30                   # seconds between checks (5..86400)
+interval = 300                  # seconds between checks (5..86400)
 timeout = 5                     # seconds; must be shorter than interval
 ```
 
@@ -150,7 +150,7 @@ website cannot add them through your browser.
   "id": 1,
   "name": "GitHub API",
   "url": "https://api.github.com/",
-  "interval_seconds": 30,
+  "interval_seconds": 300,
   "source": "file",
   "last_ok": true,
   "last_status_code": 200,
@@ -158,7 +158,7 @@ website cannot add them through your browser.
   "last_ttfb_ms": 201.7,
   "last_error": null,
   "last_checked_at": "2026-12-17T12:00:00Z",
-  "checks": 2880,
+  "checks": 288,
   "uptime_pct": 99.97,
   "p95_latency_ms": 310.2
 }
