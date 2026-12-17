@@ -1,0 +1,30 @@
+# Services to monitor. Each [[services]] block is one HTTP check.
+#
+#   name             unique; it identifies the service in the database
+#   url              http:// or https://
+#   method           GET (default) or HEAD
+#   expected_status  the status that counts as "up" (default 200)
+#   interval         seconds between checks, 5..86400 (default 60)
+#   timeout          seconds before the check fails (default 5); must be shorter than interval
+
+[[services]]
+name = "GitHub API"
+url = "https://api.github.com"
+interval = 30
+
+[[services]]
+name = "Python.org"
+url = "https://www.python.org"
+method = "HEAD"
+
+[[services]]
+name = "Example domain"
+url = "https://example.com"
+interval = 120
+timeout = 10
+
+# Always answers 503, so the dashboard and the alerts have something to show.
+[[services]]
+name = "Always down (demo)"
+url = "https://httpbin.org/status/503"
+interval = 60
