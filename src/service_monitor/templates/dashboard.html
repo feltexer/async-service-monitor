@@ -248,6 +248,7 @@
     @media (max-width: 640px) {
       main { padding: 20px 16px 32px; }
       .header-actions { margin-left: 0; }
+      .docs { padding-left: 0; }  /* first in its row here: line it up with the logo */
       .summary { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
       .tile { padding: 14px 16px; }
       .tile-value { font-size: 24px; }
@@ -269,11 +270,6 @@
       </div>
     </div>
     <div class="header-actions">
-      <nav class="segmented" aria-label="Statistics window">
-        {% for link in window_links %}
-        <a href="{{ link.href }}" data-window{% if link.current %} aria-current="page"{% endif %}>{{ link.label }}</a>
-        {% endfor %}
-      </nav>
       <a class="docs" href="/docs">API docs</a>
       {# Without the page script there is no switch, and the page follows the system theme. #}
       <button id="theme-toggle" class="theme-switch" type="button" role="switch" aria-checked="false"
@@ -284,6 +280,11 @@
         <svg class="moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
              stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>
       </button>
+      <nav class="segmented" aria-label="Statistics window">
+        {% for link in window_links %}
+        <a href="{{ link.href }}" data-window{% if link.current %} aria-current="page"{% endif %}>{{ link.label }}</a>
+        {% endfor %}
+      </nav>
       {# Adding and removing need the page script, so their buttons appear only with it. #}
       <button id="add-toggle" type="button" class="btn primary" aria-expanded="false"
               aria-controls="add-form" hidden>
