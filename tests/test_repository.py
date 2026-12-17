@@ -16,7 +16,9 @@ import pytest
 from service_monitor.catalog import ServiceConfig
 from service_monitor.checker import CheckResult
 from service_monitor.repository import (
+    EMPTY_BUCKET,
     DuplicateServiceError,
+    HistoryBucket,
     Repository,
     ServiceInFileError,
     ServiceNotFoundError,
@@ -108,6 +110,32 @@ async def test_old_checks_fall_outside_the_window(
     assert summary.uptime_pct is None
     assert summary.last_ok is False  # the latest check is shown whatever its age
     assert summary.last_ttfb_ms is None  # no response, so no first byte
+
+
+async def test_history_counts_the_checks_of_each_bucket(
+    repository: Repository, make_service: ServiceFactory
+) -> None:
+    service_id, _ = await repository.sync_services([make_service("A"), make_service("B")])
+    for result in [
+        check(True, 70.0, minutes_ago=90),  # before the window
+        check(True, 100.0, minutes_ago=52),
+        check(True, 300.0, minutes_ago=40),
+        check(False, 5000.0, minutes_ago=35),
+        check(True, 50.0, minutes_ago=5),
+        check(True, 10.0, minutes_ago=-0.5),  # a clock a little ahead: still the last bucket
+    ]:
+        await repository.record_check(service_id, result)
+
+    history = await repository.history(timedelta(hours=1), buckets=4)  # 15 minutes each
+
+    assert list(history) == [service_id]  # B has no checks, so it is left out
+    assert history[service_id] == [
+        HistoryBucket(checks=1, failed=0, avg_latency_ms=100.0),
+        # The failed check counts, but its 5 s timeout is not latency.
+        HistoryBucket(checks=2, failed=1, avg_latency_ms=300.0),
+        EMPTY_BUCKET,
+        HistoryBucket(checks=2, failed=0, avg_latency_ms=30.0),
+    ]
 
 
 async def test_recent_checks_newest_first(

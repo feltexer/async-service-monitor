@@ -113,6 +113,33 @@ WHERE s.active
 ORDER BY s.name
 """
 
+# The window cut into $2 equal buckets, per active service: the dashboard's uptime bars and
+# latency sparklines. width_bucket numbers the buckets 1..$2 from the window's start; a check
+# stamped a moment after now() would get $2 + 1, so LEAST folds it into the last bucket.
+_HISTORY = """
+SELECT s.id AS service_id, h.bucket, h.checks, h.failed, h.avg_latency_ms
+FROM services AS s
+CROSS JOIN LATERAL (
+    SELECT LEAST(
+               width_bucket(
+                   extract(epoch FROM c.checked_at),
+                   extract(epoch FROM now() - $1::interval),
+                   extract(epoch FROM now()),
+                   $2
+               ),
+               $2
+           ) - 1 AS bucket,
+           count(*) AS checks,
+           count(*) FILTER (WHERE NOT c.ok) AS failed,
+           avg(c.latency_ms) FILTER (WHERE c.ok) AS avg_latency_ms
+    FROM checks AS c
+    WHERE c.service_id = s.id
+      AND c.checked_at >= now() - $1::interval
+    GROUP BY 1
+) AS h
+WHERE s.active
+"""
+
 _RECENT_CHECKS = """
 SELECT checked_at, ok, status_code, latency_ms, ttfb_ms, error
 FROM checks
@@ -138,6 +165,18 @@ class ServiceSummary:
     checks: int  # checks inside the statistics window
     uptime_pct: float | None  # None while the window holds no checks
     p95_latency_ms: float | None
+
+
+@dataclass(frozen=True)
+class HistoryBucket:
+    """The checks of one service in one slice of the statistics window."""
+
+    checks: int
+    failed: int
+    avg_latency_ms: float | None  # successful checks only; None when none succeeded
+
+
+EMPTY_BUCKET = HistoryBucket(checks=0, failed=0, avg_latency_ms=None)
 
 
 @dataclass(frozen=True)
@@ -263,6 +302,22 @@ class Repository:
             )
             for row in rows
         ]
+
+    async def history(self, window: timedelta, buckets: int) -> dict[int, list[HistoryBucket]]:
+        """The window cut into equal buckets, oldest first, for each active service.
+
+        A service with no checks in the window is left out.
+        """
+        rows = await self._pool.fetch(_HISTORY, window, buckets)
+        by_service: dict[int, list[HistoryBucket]] = {}
+        for row in rows:
+            series = by_service.setdefault(row["service_id"], [EMPTY_BUCKET] * buckets)
+            series[row["bucket"]] = HistoryBucket(
+                checks=row["checks"],
+                failed=row["failed"],
+                avg_latency_ms=row["avg_latency_ms"],
+            )
+        return by_service
 
     async def service_exists(self, service_id: int) -> bool:
         found = await self._pool.fetchval("SELECT 1 FROM services WHERE id = $1", service_id)

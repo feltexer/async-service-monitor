@@ -12,8 +12,10 @@ from fastapi.testclient import TestClient
 from service_monitor.api import create_app, get_repository, get_scheduler
 from service_monitor.catalog import ServiceConfig
 from service_monitor.repository import (
+    EMPTY_BUCKET,
     CheckRecord,
     DuplicateServiceError,
+    HistoryBucket,
     ServiceInFileError,
     ServiceNotFoundError,
     ServiceSummary,
@@ -55,11 +57,18 @@ NEW = ServiceSummary(
     p95_latency_ms=None,
 )
 
+# One partly failed bucket at the end, and two buckets of latency to draw a sparkline from.
+HEALTHY_HISTORY = [EMPTY_BUCKET] * 22 + [
+    HistoryBucket(checks=60, failed=0, avg_latency_ms=80.0),
+    HistoryBucket(checks=60, failed=1, avg_latency_ms=90.0),
+]
+
 
 class FakeRepository:
     def __init__(self) -> None:
         self.healthy = True
         self.windows: list[timedelta] = []
+        self.history_calls: list[tuple[timedelta, int]] = []
 
     async def ping(self) -> None:
         if not self.healthy:
@@ -68,6 +77,10 @@ class FakeRepository:
     async def summaries(self, window: timedelta) -> list[ServiceSummary]:
         self.windows.append(window)
         return [HEALTHY, NEW]
+
+    async def history(self, window: timedelta, buckets: int) -> dict[int, list[HistoryBucket]]:
+        self.history_calls.append((window, buckets))
+        return {HEALTHY.id: HEALTHY_HISTORY}
 
     async def service_exists(self, service_id: int) -> bool:
         return service_id == 1
@@ -175,10 +188,30 @@ def test_dashboard_shows_every_service(client: TestClient) -> None:
     assert response.status_code == 200
     assert response.headers["content-type"].startswith("text/html")
     assert "GitHub API" in response.text
-    assert "99.17 %" in response.text
+    assert "99.17%" in response.text
     assert "61 ms" in response.text  # time to first byte
     assert "No data yet" in response.text
     assert visible_rows(response.text) == ["GitHub API", "Fresh service"]
+
+
+def test_dashboard_draws_the_history_of_the_window(
+    client: TestClient, repository: FakeRepository
+) -> None:
+    response = client.get("/", params={"window_hours": 6})
+
+    assert repository.history_calls == [(timedelta(hours=6), 24)]
+    assert response.text.count('<span class="partial"') == 1  # the bucket with a failed check
+    assert response.text.count('<span class="up"') == 1
+    assert '<svg class="spark up"' in response.text  # GitHub API: two buckets of latency
+    assert "Each bar is 15 min" in visible_text(response.text)
+
+
+def test_dashboard_window_links_keep_the_search(client: TestClient) -> None:
+    response = client.get("/", params={"q": "git", "window_hours": 168})
+
+    assert 'href="?window_hours=1&amp;q=git"' in response.text
+    assert 'href="?q=git"' in response.text  # 24 h is the default, so it is left out
+    assert 'href="?window_hours=168&amp;q=git" data-window aria-current="page"' in response.text
 
 
 @pytest.mark.parametrize(

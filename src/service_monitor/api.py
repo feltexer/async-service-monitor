@@ -11,7 +11,7 @@ import contextlib
 import functools
 import logging
 from collections.abc import AsyncIterator
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Annotated
 
@@ -19,7 +19,7 @@ from fastapi import APIRouter, Depends, FastAPI, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse
 from fastapi.templating import Jinja2Templates
 
-from service_monitor import __version__
+from service_monitor import __version__, view
 from service_monitor.catalog import ServiceConfig, load_services
 from service_monitor.checker import check_service, new_http_client
 from service_monitor.notifier import LogNotifier, Notifier, WebhookNotifier
@@ -37,6 +37,7 @@ from service_monitor.settings import Settings
 log = logging.getLogger(__name__)
 
 TEMPLATES = Jinja2Templates(directory=Path(__file__).parent / "templates")
+TEMPLATES.env.filters.update(view.FILTERS)
 
 router = APIRouter()
 
@@ -207,7 +208,10 @@ async def dashboard(
     window_hours: WindowHours = 24,
     q: Annotated[str, Query(max_length=200)] = "",
 ) -> HTMLResponse:
-    services = await repository.summaries(timedelta(hours=window_hours))
+    window = timedelta(hours=window_hours)
+    services, history = await asyncio.gather(
+        repository.summaries(window), repository.history(window, view.BUCKETS)
+    )
     query = q.strip()
     # Every row is rendered and the ones that do not match are hidden, so the page script can
     # filter as the user types; without the script the search still works on submit.
@@ -216,7 +220,11 @@ async def dashboard(
         request,
         "dashboard.html",
         {
-            "services": services,
+            "rows": view.rows(services, history, window, datetime.now(UTC)),
+            "overview": view.overview(services),
+            "window_label": view.duration(window),
+            "bucket_label": view.duration(window / view.BUCKETS),
+            "window_links": view.window_links(window_hours, query),
             "window_hours": window_hours,
             "query": query,
             "hidden_ids": hidden_ids,

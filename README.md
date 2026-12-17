@@ -22,11 +22,13 @@ Jinja2 · Docker Compose · pytest · GitHub Actions
   `http(s)` URLs, sane intervals, a timeout shorter than the interval, unique names, no unknown
   keys. Database credentials come from the environment, never from the code.
 - **History in PostgreSQL.** An asyncpg connection pool, parameterised SQL, upserts, a composite
-  index for the time-range queries, and `LATERAL` joins with `percentile_cont` for the statistics.
+  index for the time-range queries, and `LATERAL` joins with `percentile_cont` and `width_bucket`
+  for the statistics.
 - **Alerts on state changes.** Up → down and down → up are logged and, optionally, posted to a
   Slack-compatible webhook. A broken webhook or a database outage never stops the monitoring.
-- **API and dashboard.** FastAPI with OpenAPI docs at `/docs`, plus a server-rendered dashboard
-  with a search box that filters services by name or URL as you type.
+- **API and dashboard.** FastAPI with OpenAPI docs at `/docs`, plus a server-rendered dashboard:
+  uptime bars and a latency sparkline per service over the last hour, day or week, the services
+  that are down listed first, and a search and status filter that work as you type.
 - **Manage services from the page.** Add a service or remove it on the dashboard (or through
   the API); it is checked at once, with no restart, and kept in PostgreSQL across restarts.
 - **One container.** The scheduler runs inside the FastAPI lifespan and shuts down cleanly.
@@ -58,6 +60,7 @@ flowchart LR
 | [`notifier.py`](src/service_monitor/notifier.py) | Log and webhook alerts |
 | [`repository.py`](src/service_monitor/repository.py) + [`schema.sql`](src/service_monitor/schema.sql) | All SQL: schema, upserts, statistics |
 | [`api.py`](src/service_monitor/api.py) | FastAPI app, lifespan, routes, dashboard |
+| [`view.py`](src/service_monitor/view.py) | What the dashboard shows: uptime bars, sparklines, summary |
 | [`cli.py`](src/service_monitor/cli.py) | `serve` and `check` commands |
 
 ## Quick start (Docker)
@@ -99,8 +102,8 @@ Example domain      UP      200   88 ms   89 ms
 - **The dashboard.** *Add service* takes a URL, and optionally a name (the URL's host by default),
   the interval, the method, the expected status and the timeout. *Remove* stops the checks.
   These services live in the database.
-- **[`services.toml`](services.toml)**, for services kept under version control. They are marked
-  `services.toml` on the dashboard and are removed from the file, not from the page: a service
+- **[`services.toml`](services.toml)**, for services kept under version control. They carry a
+  lock on the dashboard and are removed from the file, not from the page: a service
   removed only from the page would come back at the next start. If the file and the page use the
   same name, the file wins. The file may be empty.
 
@@ -137,7 +140,7 @@ website cannot add them through your browser.
 
 | Method | Path | Returns |
 |---|---|---|
-| `GET` | `/?q=github` | The dashboard (HTML); `q` keeps only services whose name or URL contains it |
+| `GET` | `/?q=github&window_hours=24` | The dashboard (HTML); `q` keeps only services whose name or URL contains it |
 | `GET` | `/health` | `{"status": "ok"}`, or 503 when the database is unreachable |
 | `GET` | `/api/services?window_hours=24` | Every active service: latest check, uptime %, p95 latency |
 | `GET` | `/api/services/{id}/checks?limit=50` | The latest checks of one service, newest first, each with `latency_ms` and `ttfb_ms` |
