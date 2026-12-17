@@ -36,12 +36,45 @@ class Scheduler:
         # Caps the number of requests in flight, so 500 services do not open 500 sockets at once.
         self._semaphore = asyncio.Semaphore(max_concurrency)
         self._last_ok: dict[int, bool] = {}
+        self._group: asyncio.TaskGroup | None = None  # set while run_forever runs
+        self._tasks: dict[int, asyncio.Task[None]] = {}
 
     async def run_forever(self) -> None:
-        """Run until cancelled. Each service has its own loop: a slow one never delays another."""
+        """Run until cancelled. Each service has its own loop: a slow one never delays another.
+
+        Services can be added and removed while it runs.
+        """
         async with asyncio.TaskGroup() as group:
-            for service_id, service in self._services.items():
-                group.create_task(self._loop(service_id, service), name=f"check {service.name}")
+            self._group = group
+            try:
+                for service_id, service in self._services.items():
+                    self._start(service_id, service)
+                # Stay up even with no services: the next one may come from the dashboard.
+                await asyncio.get_running_loop().create_future()
+            finally:
+                self._group = None
+                self._tasks.clear()
+
+    def add(self, service_id: int, service: ServiceConfig) -> None:
+        """Start checking a service right away; a service already running starts over."""
+        self.remove(service_id)
+        self._services[service_id] = service
+        if self._group is not None:
+            self._start(service_id, service)
+
+    def remove(self, service_id: int) -> None:
+        """Stop checking a service. A check in flight is abandoned."""
+        self._services.pop(service_id, None)
+        self._last_ok.pop(service_id, None)
+        task = self._tasks.pop(service_id, None)
+        if task is not None:
+            task.cancel()  # the task group ignores a child that ends cancelled
+
+    def _start(self, service_id: int, service: ServiceConfig) -> None:
+        assert self._group is not None
+        self._tasks[service_id] = self._group.create_task(
+            self._loop(service_id, service), name=f"check {service.name}"
+        )
 
     async def _loop(self, service_id: int, service: ServiceConfig) -> None:
         loop = asyncio.get_running_loop()

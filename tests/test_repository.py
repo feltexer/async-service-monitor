@@ -15,7 +15,12 @@ import pytest
 
 from service_monitor.catalog import ServiceConfig
 from service_monitor.checker import CheckResult
-from service_monitor.repository import Repository
+from service_monitor.repository import (
+    DuplicateServiceError,
+    Repository,
+    ServiceInFileError,
+    ServiceNotFoundError,
+)
 
 DATABASE_URL = os.getenv("MONITOR_TEST_DATABASE_URL")
 
@@ -114,3 +119,73 @@ async def test_recent_checks_newest_first(
     assert [record.latency_ms for record in records] == [10.0, 20.0]
     assert await repository.service_exists(service_id)
     assert not await repository.service_exists(service_id + 1)
+
+
+async def test_added_services_are_listed_and_survive_a_sync(
+    repository: Repository, make_service: ServiceFactory
+) -> None:
+    await repository.sync_services([make_service("From file")])
+    added_id = await repository.add_service(make_service("From page", interval=90))
+
+    # A restart: the file no longer mentions anything the page added, which must stay.
+    await repository.sync_services([make_service("From file")])
+
+    assert list(await repository.ui_services()) == [added_id]
+    assert (await repository.ui_services())[added_id].interval == 90
+    summaries = await repository.summaries(timedelta(hours=1))
+    assert [(s.name, s.source) for s in summaries] == [("From file", "file"), ("From page", "ui")]
+
+
+async def test_adding_an_active_name_is_a_duplicate(
+    repository: Repository, make_service: ServiceFactory
+) -> None:
+    await repository.sync_services([make_service("A")])
+    await repository.add_service(make_service("B"))
+
+    for name in ("A", "B"):
+        with pytest.raises(DuplicateServiceError):
+            await repository.add_service(make_service(name))
+
+
+async def test_removing_keeps_the_history_and_adding_again_reuses_it(
+    repository: Repository, make_service: ServiceFactory
+) -> None:
+    service_id = await repository.add_service(make_service("B"))
+    await repository.record_check(service_id, check(True, 50.0, minutes_ago=1))
+
+    await repository.remove_service(service_id)
+    assert await repository.summaries(timedelta(hours=1)) == []
+    assert await repository.ui_services() == {}
+
+    again = await repository.add_service(make_service("B", interval=120))
+    [summary] = await repository.summaries(timedelta(hours=1))
+    assert again == service_id
+    assert (summary.checks, summary.interval_seconds) == (1, 120)
+
+
+async def test_only_services_added_from_the_page_can_be_removed(
+    repository: Repository, make_service: ServiceFactory
+) -> None:
+    [file_id] = await repository.sync_services([make_service("A")])
+    added_id = await repository.add_service(make_service("B"))
+    await repository.remove_service(added_id)
+
+    with pytest.raises(ServiceInFileError):
+        await repository.remove_service(file_id)
+    with pytest.raises(ServiceNotFoundError):
+        await repository.remove_service(added_id)  # already removed
+    with pytest.raises(ServiceNotFoundError):
+        await repository.remove_service(added_id + 100)
+
+
+async def test_the_file_takes_over_a_service_added_with_the_same_name(
+    repository: Repository, make_service: ServiceFactory
+) -> None:
+    added_id = await repository.add_service(make_service("A"))
+
+    by_id = await repository.sync_services([make_service("A", interval=45)])
+
+    assert list(by_id) == [added_id]  # same row, same history
+    assert await repository.ui_services() == {}
+    [summary] = await repository.summaries(timedelta(hours=1))
+    assert (summary.source, summary.interval_seconds) == ("file", 45)

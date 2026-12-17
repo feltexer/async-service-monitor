@@ -20,10 +20,17 @@ from fastapi.responses import HTMLResponse
 from fastapi.templating import Jinja2Templates
 
 from service_monitor import __version__
-from service_monitor.catalog import load_services
+from service_monitor.catalog import ServiceConfig, load_services
 from service_monitor.checker import check_service, new_http_client
 from service_monitor.notifier import LogNotifier, Notifier, WebhookNotifier
-from service_monitor.repository import CheckRecord, Repository, ServiceSummary
+from service_monitor.repository import (
+    CheckRecord,
+    DuplicateServiceError,
+    Repository,
+    ServiceInFileError,
+    ServiceNotFoundError,
+    ServiceSummary,
+)
 from service_monitor.scheduler import Scheduler
 from service_monitor.settings import Settings
 
@@ -56,7 +63,8 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
     repository = await Repository.connect(settings.database_url)
     try:
         await repository.apply_schema()
-        services_by_id = await repository.sync_services(services)
+        # The file's services, then the ones added from the dashboard; a name is never in both.
+        services_by_id = await repository.sync_services(services) | await repository.ui_services()
         async with new_http_client() as client:
             notifiers: list[Notifier] = [LogNotifier()]
             if settings.alert_webhook_url:
@@ -69,6 +77,7 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
                 settings.max_concurrency,
             )
             app.state.repository = repository
+            app.state.scheduler = scheduler
             task = asyncio.create_task(scheduler.run_forever(), name="scheduler")
             log.info("Monitoring %d services", len(services_by_id))
             try:
@@ -86,8 +95,33 @@ def get_repository(request: Request) -> Repository:
     return repository
 
 
+def get_scheduler(request: Request) -> Scheduler:
+    scheduler: Scheduler = request.app.state.scheduler
+    return scheduler
+
+
+def require_json(request: Request) -> None:
+    """Accept a body only when it is declared as JSON.
+
+    A browser sends a cross-site JSON request only after a CORS preflight, which this API never
+    approves, so another website cannot add services through the visitor's browser. Without
+    this check FastAPI would also parse a body sent with no Content-Type, which needs no
+    preflight.
+    """
+    media_type = request.headers.get("content-type", "").split(";")[0].strip().lower()
+    if media_type != "application/json":
+        raise HTTPException(status_code=415, detail="send the service as application/json")
+
+
 RepositoryDep = Annotated[Repository, Depends(get_repository)]
+SchedulerDep = Annotated[Scheduler, Depends(get_scheduler)]
 WindowHours = Annotated[int, Query(ge=1, le=24 * 30, description="Statistics window, in hours.")]
+
+
+class CreatedService(ServiceConfig):
+    """A service as it was added, with its id."""
+
+    id: int
 
 
 @router.get("/health")
@@ -104,6 +138,55 @@ async def list_services(
     repository: RepositoryDep, window_hours: WindowHours = 24
 ) -> list[ServiceSummary]:
     return await repository.summaries(timedelta(hours=window_hours))
+
+
+@router.post(
+    "/api/services",
+    status_code=201,
+    dependencies=[Depends(require_json)],
+    responses={
+        409: {"description": "An active service already has this name"},
+        415: {"description": "The body is not declared as application/json"},
+    },
+)
+async def add_service(
+    service: ServiceConfig, repository: RepositoryDep, scheduler: SchedulerDep
+) -> CreatedService:
+    """Start monitoring a service. It is stored in the database and survives restarts."""
+    try:
+        service_id = await repository.add_service(service)
+    except DuplicateServiceError as exc:
+        raise HTTPException(
+            status_code=409, detail=f"a service named {service.name!r} is already monitored"
+        ) from exc
+    scheduler.add(service_id, service)
+    log.info("Added %s (%s) from the API", service.name, service.url)
+    return CreatedService(id=service_id, **service.model_dump())
+
+
+@router.delete(
+    "/api/services/{service_id}",
+    status_code=204,
+    responses={
+        404: {"description": "No active service has this id"},
+        409: {"description": "The service is listed in the services file"},
+    },
+)
+async def remove_service(
+    service_id: int, repository: RepositoryDep, scheduler: SchedulerDep
+) -> None:
+    """Stop monitoring a service added through the API. Its history is kept."""
+    try:
+        await repository.remove_service(service_id)
+    except ServiceNotFoundError as exc:
+        raise HTTPException(status_code=404, detail="service not found") from exc
+    except ServiceInFileError as exc:
+        raise HTTPException(
+            status_code=409,
+            detail="this service is listed in the services file; remove it from the file",
+        ) from exc
+    scheduler.remove(service_id)
+    log.info("Removed service %d from the API", service_id)
 
 
 @router.get("/api/services/{service_id}/checks")

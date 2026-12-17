@@ -67,9 +67,9 @@ def test_rejects_duplicate_names(tmp_path: Path) -> None:
         load_services(path)
 
 
-def test_rejects_a_file_without_services(tmp_path: Path) -> None:
-    with pytest.raises(CatalogError, match="Field required"):
-        load_services(write(tmp_path, "# nothing here\n"))
+def test_accepts_a_file_without_services(tmp_path: Path) -> None:
+    # Every service may be added from the dashboard instead.
+    assert load_services(write(tmp_path, "# nothing here\n")) == []
 
 
 def test_reports_invalid_toml(tmp_path: Path) -> None:

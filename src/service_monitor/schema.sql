@@ -8,10 +8,17 @@ CREATE TABLE IF NOT EXISTS services (
     expected_status  INTEGER NOT NULL DEFAULT 200,
     interval_seconds INTEGER NOT NULL CHECK (interval_seconds > 0),
     timeout_seconds  DOUBLE PRECISION NOT NULL CHECK (timeout_seconds > 0),
-    -- false once a service is removed from the services file; its history is kept.
+    -- false once a service is removed (from the file or the page); its history is kept.
     active           BOOLEAN NOT NULL DEFAULT TRUE,
-    created_at       TIMESTAMPTZ NOT NULL DEFAULT now()
+    created_at       TIMESTAMPTZ NOT NULL DEFAULT now(),
+    -- 'file': listed in the services file, which alone can remove it.
+    -- 'ui': added through the API or the dashboard, and removed there.
+    source           TEXT NOT NULL DEFAULT 'file' CHECK (source IN ('file', 'ui'))
 );
+
+-- Databases created before services could be added from the dashboard.
+ALTER TABLE services
+    ADD COLUMN IF NOT EXISTS source TEXT NOT NULL DEFAULT 'file' CHECK (source IN ('file', 'ui'));
 
 CREATE TABLE IF NOT EXISTS checks (
     id          BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,

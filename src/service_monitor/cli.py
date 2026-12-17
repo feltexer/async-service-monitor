@@ -48,11 +48,16 @@ def main(argv: Sequence[str] | None = None) -> int:
         )
         return 0
 
+    path = args.services or settings.services_file
     try:
-        services = load_services(args.services or settings.services_file)
+        services = load_services(path)
     except CatalogError as exc:
         print(exc, file=sys.stderr)
         return 2
+    if not services:
+        # Services added from the dashboard live in the database, which `check` does not read.
+        print(f"No services in {path}.", file=sys.stderr)
+        return 0
     results = asyncio.run(run_checks(services))
     print(format_table(services, results))
     return 0 if all(result.ok for result in results) else 1

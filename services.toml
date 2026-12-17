@@ -1,4 +1,6 @@
 # Services to monitor. Each [[services]] block is one HTTP check.
+# Services can also be added and removed on the dashboard; this file may then be empty.
+# The ones listed here are removed here, not on the dashboard.
 #
 #   name             unique; it identifies the service in the database
 #   url              http:// or https://

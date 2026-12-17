@@ -24,6 +24,8 @@ Jinja2 · Docker Compose · pytest · GitHub Actions
   Slack-compatible webhook. A broken webhook or a database outage never stops the monitoring.
 - **API and dashboard.** FastAPI with OpenAPI docs at `/docs`, plus a server-rendered dashboard
   with a search box that filters services by name or URL as you type.
+- **Manage services from the page.** Add a service or remove it on the dashboard (or through
+  the API); it is checked at once, with no restart, and kept in PostgreSQL across restarts.
 - **One container.** The scheduler runs inside the FastAPI lifespan and shuts down cleanly.
 
 ## Architecture
@@ -90,7 +92,15 @@ Always down (demo)  DOWN    503   610 ms   expected HTTP 200, got 503
 
 ## Configuration
 
-**Services** are described in [`services.toml`](services.toml):
+**Services** come from two places:
+
+- **The dashboard.** *Add service* takes a URL, and optionally a name (the URL's host by default),
+  the interval, the method, the expected status and the timeout. *Remove* stops the checks.
+  These services live in the database.
+- **[`services.toml`](services.toml)**, for services kept under version control. They are marked
+  `services.toml` on the dashboard and are removed from the file, not from the page: a service
+  removed only from the page would come back at the next start. If the file and the page use the
+  same name, the file wins. The file may be empty.
 
 ```toml
 [[services]]
@@ -102,7 +112,13 @@ interval = 30                   # seconds between checks (5..86400)
 timeout = 5                     # seconds; must be shorter than interval
 ```
 
-A service removed from the file is marked inactive; its history stays in the database.
+A removed service, from either place, is marked inactive and its history stays in the database.
+Adding one with the same name again picks the history up.
+
+There is no authentication: anyone who can open the dashboard can add services, and so make the
+monitor send requests to any URL. Keep it on `127.0.0.1`, as the Compose file does, or behind a
+proxy that asks for a login. The API accepts new services only as `application/json`, so another
+website cannot add them through your browser.
 
 **Settings** come from environment variables or a `.env` file:
 
@@ -123,6 +139,8 @@ A service removed from the file is marked inactive; its history stays in the dat
 | `GET` | `/health` | `{"status": "ok"}`, or 503 when the database is unreachable |
 | `GET` | `/api/services?window_hours=24` | Every active service: latest check, uptime %, p95 latency |
 | `GET` | `/api/services/{id}/checks?limit=50` | The latest checks of one service, newest first |
+| `POST` | `/api/services` | Adds a service (JSON body, fields as in `services.toml`): 201, or 409 if the name is taken |
+| `DELETE` | `/api/services/{id}` | Removes a service added through the API: 204, or 409 for one of `services.toml` |
 
 ```json
 {
@@ -130,6 +148,7 @@ A service removed from the file is marked inactive; its history stays in the dat
   "name": "GitHub API",
   "url": "https://api.github.com/",
   "interval_seconds": 30,
+  "source": "file",
   "last_ok": true,
   "last_status_code": 200,
   "last_latency_ms": 212.4,

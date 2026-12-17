@@ -6,7 +6,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 import asyncpg
 
@@ -15,18 +15,60 @@ from service_monitor.checker import CheckResult
 
 SCHEMA_SQL = (Path(__file__).parent / "schema.sql").read_text(encoding="utf-8")
 
-_UPSERT_SERVICE = """
-INSERT INTO services (name, url, method, expected_status, interval_seconds, timeout_seconds)
-VALUES ($1, $2, $3, $4, $5, $6)
+Source = Literal["file", "ui"]
+
+# The file is the authority on its services: it also takes over one added from the dashboard
+# under the same name.
+_UPSERT_FILE_SERVICE = """
+INSERT INTO services (name, url, method, expected_status, interval_seconds, timeout_seconds, source)
+VALUES ($1, $2, $3, $4, $5, $6, 'file')
 ON CONFLICT (name) DO UPDATE SET
     url = EXCLUDED.url,
     method = EXCLUDED.method,
     expected_status = EXCLUDED.expected_status,
     interval_seconds = EXCLUDED.interval_seconds,
     timeout_seconds = EXCLUDED.timeout_seconds,
+    source = 'file',
     active = TRUE
 RETURNING id
 """
+
+# A removed service of the same name comes back with its history; an active one is a clash,
+# and then the WHERE leaves the row alone and nothing is returned.
+_INSERT_UI_SERVICE = """
+INSERT INTO services (name, url, method, expected_status, interval_seconds, timeout_seconds, source)
+VALUES ($1, $2, $3, $4, $5, $6, 'ui')
+ON CONFLICT (name) DO UPDATE SET
+    url = EXCLUDED.url,
+    method = EXCLUDED.method,
+    expected_status = EXCLUDED.expected_status,
+    interval_seconds = EXCLUDED.interval_seconds,
+    timeout_seconds = EXCLUDED.timeout_seconds,
+    source = 'ui',
+    active = TRUE
+WHERE NOT services.active
+RETURNING id
+"""
+
+_UI_SERVICES = """
+SELECT id, name, url, method, expected_status, interval_seconds, timeout_seconds
+FROM services
+WHERE active AND source = 'ui'
+ORDER BY id
+"""
+
+
+class DuplicateServiceError(Exception):
+    """An active service already has this name."""
+
+
+class ServiceNotFoundError(LookupError):
+    """No active service has this id."""
+
+
+class ServiceInFileError(Exception):
+    """The service is listed in the services file, so only the file can remove it."""
+
 
 _INSERT_CHECK = """
 INSERT INTO checks (service_id, checked_at, ok, status_code, latency_ms, error)
@@ -40,6 +82,7 @@ SELECT s.id,
        s.name,
        s.url,
        s.interval_seconds,
+       s.source,
        latest.ok          AS last_ok,
        latest.status_code AS last_status_code,
        latest.latency_ms  AS last_latency_ms,
@@ -84,6 +127,7 @@ class ServiceSummary:
     name: str
     url: str
     interval_seconds: int
+    source: Source
     last_ok: bool | None
     last_status_code: int | None
     last_latency_ms: float | None
@@ -122,30 +166,65 @@ class Repository:
         await self._pool.fetchval("SELECT 1")
 
     async def sync_services(self, services: Sequence[ServiceConfig]) -> dict[int, ServiceConfig]:
-        """Upsert the configured services and deactivate the ones no longer in the file.
+        """Upsert the services of the file and deactivate the ones no longer in it.
 
-        Returns the services keyed by their database id. It runs in one transaction, so the
-        table never shows a half-applied file.
+        Returns the file's services keyed by their database id. Services added from the dashboard
+        are left alone. It runs in one transaction, so the table never shows a half-applied file.
         """
         by_id: dict[int, ServiceConfig] = {}
         # Take one connection from the pool and open a transaction on it.
         async with self._pool.acquire() as conn, conn.transaction():
             for service in services:
-                service_id = await conn.fetchval(
-                    _UPSERT_SERVICE,
-                    service.name,
-                    str(service.url),
-                    service.method,
-                    service.expected_status,
-                    service.interval,
-                    service.timeout,
-                )
+                service_id = await conn.fetchval(_UPSERT_FILE_SERVICE, *_columns(service))
                 by_id[int(service_id)] = service
             await conn.execute(
-                "UPDATE services SET active = (name = ANY($1::text[]))",
+                "UPDATE services SET active = (name = ANY($1::text[])) WHERE source = 'file'",
                 [service.name for service in services],
             )
         return by_id
+
+    async def ui_services(self) -> dict[int, ServiceConfig]:
+        """The active services added from the dashboard, keyed by id: they are monitored too."""
+        rows = await self._pool.fetch(_UI_SERVICES)
+        return {
+            row["id"]: ServiceConfig.model_validate(
+                {
+                    "name": row["name"],
+                    "url": row["url"],
+                    "method": row["method"],
+                    "expected_status": row["expected_status"],
+                    "interval": row["interval_seconds"],
+                    "timeout": row["timeout_seconds"],
+                }
+            )
+            for row in rows
+        }
+
+    async def add_service(self, service: ServiceConfig) -> int:
+        """Store a service added from the dashboard and return its id.
+
+        Raises DuplicateServiceError when an active service already has the name.
+        """
+        service_id = await self._pool.fetchval(_INSERT_UI_SERVICE, *_columns(service))
+        if service_id is None:
+            raise DuplicateServiceError(service.name)
+        return int(service_id)
+
+    async def remove_service(self, service_id: int) -> None:
+        """Stop monitoring a service added from the dashboard. Its history is kept.
+
+        Raises ServiceNotFoundError for an unknown or already removed id, and ServiceInFileError
+        for a service of the file, which would come back at the next start anyway.
+        """
+        async with self._pool.acquire() as conn, conn.transaction():
+            source = await conn.fetchval(
+                "SELECT source FROM services WHERE id = $1 AND active FOR UPDATE", service_id
+            )
+            if source is None:
+                raise ServiceNotFoundError(service_id)
+            if source != "ui":
+                raise ServiceInFileError(service_id)
+            await conn.execute("UPDATE services SET active = FALSE WHERE id = $1", service_id)
 
     async def record_check(self, service_id: int, result: CheckResult) -> None:
         await self._pool.execute(
@@ -166,6 +245,7 @@ class Repository:
                 name=row["name"],
                 url=row["url"],
                 interval_seconds=row["interval_seconds"],
+                source=row["source"],
                 last_ok=row["last_ok"],
                 last_status_code=row["last_status_code"],
                 last_latency_ms=row["last_latency_ms"],
@@ -195,6 +275,18 @@ class Repository:
             )
             for row in rows
         ]
+
+
+def _columns(service: ServiceConfig) -> tuple[str, str, str, int, int, float]:
+    """The values of the six service columns, in the order the upserts take them."""
+    return (
+        service.name,
+        str(service.url),
+        service.method,
+        service.expected_status,
+        service.interval,
+        service.timeout,
+    )
 
 
 def _to_float(value: Any) -> float | None:

@@ -28,10 +28,36 @@
     .table-wrap { background: var(--card); border: 1px solid var(--line); border-radius: 10px;
                   overflow-x: auto; }
     table { width: 100%; border-collapse: collapse; }
-    .search { display: flex; align-items: center; gap: 12px; margin: 0 0 12px; }
-    .search input { flex: 0 1 360px; padding: 8px 12px; font: inherit; color: inherit;
-                     background: var(--card); border: 1px solid var(--line); border-radius: 8px; }
-    .search input:focus { outline: 2px solid #93c5fd; outline-offset: -1px; }
+    [hidden] { display: none !important; }
+    input, select, button { font: inherit; color: inherit; border: 1px solid var(--line);
+                            border-radius: 8px; background: var(--card); }
+    input, select { padding: 8px 12px; }
+    input:focus, select:focus { outline: 2px solid #93c5fd; outline-offset: -1px; }
+    button { padding: 8px 14px; cursor: pointer; }
+    button:disabled { opacity: .6; cursor: default; }
+    button.primary { background: #1d4ed8; border-color: #1d4ed8; color: #fff; font-weight: 600; }
+    .toolbar { display: flex; align-items: center; gap: 12px; margin: 0 0 12px; }
+    .toolbar #add-toggle { margin-left: auto; }
+    .search { display: flex; align-items: center; gap: 12px; flex: 1 1 auto; }
+    .search input { flex: 0 1 360px; }
+    .panel { background: var(--card); border: 1px solid var(--line); border-radius: 10px;
+             padding: 16px; margin: 0 0 12px; }
+    .fields { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px; }
+    .fields label { display: flex; flex-direction: column; gap: 4px; font-size: 12px;
+                    color: var(--muted); }
+    .fields label.grow { flex: 1 1 280px; }
+    .fields input[type="number"] { width: 120px; }
+    .panel details { margin-top: 12px; }
+    .panel summary { cursor: pointer; color: var(--muted); font-size: 13px; }
+    .panel details .fields { margin-top: 10px; }
+    .panel .error { margin: 12px 0 0; font-size: 13px; }
+    td.actions { text-align: right; }
+    button.remove { padding: 4px 10px; font-size: 12px; color: var(--down); border-color: transparent;
+                    background: transparent; }
+    button.remove:hover:not(:disabled) { background: var(--down-bg); }
+    .source { font-size: 12px; color: var(--muted); }
+    .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden;
+                       clip: rect(0 0 0 0); white-space: nowrap; }
     th, td { padding: 10px 14px; text-align: left; white-space: nowrap; }
     /* Rows are separated by a top border, so hiding any row by a search leaves no stray line. */
     td { border-top: 1px solid var(--line); }
@@ -65,16 +91,52 @@
     <div class="count"><b style="color: var(--down)">{{ down }}</b><span class="muted">down</span></div>
   </section>
 
-  {% if services %}
-  {% set shown = services | length - hidden_ids | length %}
-  <form class="search" method="get" role="search">
-    <input id="search" type="search" name="q" value="{{ query }}" maxlength="200"
-           placeholder="Search by name or URL" aria-label="Search services by name or URL"
-           autocomplete="off">
-    {% if window_hours != 24 %}<input type="hidden" name="window_hours" value="{{ window_hours }}">{% endif %}
-    <span id="search-count" class="muted" aria-live="polite">{% if query %}{{ shown }} of {{ services | length }}{% endif %}</span>
+  <div class="toolbar">
+    {% if services %}
+    {% set shown = services | length - hidden_ids | length %}
+    <form class="search" method="get" role="search">
+      <input id="search" type="search" name="q" value="{{ query }}" maxlength="200"
+             placeholder="Search by name or URL" aria-label="Search services by name or URL"
+             autocomplete="off">
+      {% if window_hours != 24 %}<input type="hidden" name="window_hours" value="{{ window_hours }}">{% endif %}
+      <span id="search-count" class="muted" aria-live="polite">{% if query %}{{ shown }} of {{ services | length }}{% endif %}</span>
+    </form>
+    {% endif %}
+    {# Adding and removing need the page script, so their buttons appear only with it. #}
+    <button id="add-toggle" type="button" class="primary" aria-expanded="false"
+            aria-controls="add-form" hidden>Add service</button>
+  </div>
+
+  <form id="add-form" class="panel" aria-label="Add a service" hidden>
+    <div class="fields">
+      <label class="grow">URL
+        <input name="url" type="url" required maxlength="2000" placeholder="https://example.org/health">
+      </label>
+      <label>Name
+        <input name="name" maxlength="100" placeholder="the URL's host">
+      </label>
+      <label>Check every, s
+        <input name="interval" type="number" required min="5" max="86400" value="60">
+      </label>
+      <button type="submit" class="primary">Add</button>
+      <button type="button" id="add-cancel">Cancel</button>
+    </div>
+    <details>
+      <summary>More options</summary>
+      <div class="fields">
+        <label>Method
+          <select name="method"><option>GET</option><option>HEAD</option></select>
+        </label>
+        <label>Expected status
+          <input name="expected_status" type="number" required min="100" max="599" value="200">
+        </label>
+        <label>Timeout, s
+          <input name="timeout" type="number" required min="0.1" max="60" step="0.1" value="5">
+        </label>
+      </div>
+    </details>
+    <p id="add-error" class="error" role="alert" hidden></p>
   </form>
-  {% endif %}
 
   <div class="table-wrap">
     {% if services %}
@@ -89,11 +151,12 @@
           <th class="num">p95</th>
           <th class="num">Checks</th>
           <th>Last check (UTC)</th>
+          <th><span class="visually-hidden">Actions</span></th>
         </tr>
       </thead>
       <tbody>
         {% for s in services %}
-        <tr data-name="{{ s.name }}" data-url="{{ s.url }}"{% if s.id in hidden_ids %} hidden{% endif %}>
+        <tr data-id="{{ s.id }}" data-name="{{ s.name }}" data-url="{{ s.url }}"{% if s.id in hidden_ids %} hidden{% endif %}>
           <td>
             <div>{{ s.name }}</div>
             <div class="url">{{ s.url }}</div>
@@ -110,15 +173,19 @@
           <td class="num">{{ "%.0f ms" | format(s.p95_latency_ms) if s.p95_latency_ms is not none else "–" }}</td>
           <td class="num">{{ s.checks }}</td>
           <td>{{ s.last_checked_at.strftime("%Y-%m-%d %H:%M:%S") if s.last_checked_at else "–" }}</td>
+          <td class="actions">
+            {% if s.source == "ui" %}<button type="button" class="remove" title="Stop monitoring {{ s.name }}" hidden>Remove</button>
+            {% else %}<span class="source" title="Listed in services.toml: remove it from the file">services.toml</span>{% endif %}
+          </td>
         </tr>
         {% endfor %}
         <tr id="no-matches"{% if shown > 0 %} hidden{% endif %}>
-          <td colspan="8" class="empty muted">No services match “<span id="no-matches-query">{{ query }}</span>”.</td>
+          <td colspan="9" class="empty muted">No services match “<span id="no-matches-query">{{ query }}</span>”.</td>
         </tr>
       </tbody>
     </table>
     {% else %}
-    <div class="empty muted">No services configured.</div>
+    <div class="empty muted">No services yet. Add one here, or list them in services.toml.</div>
     {% endif %}
   </div>
 </main>
@@ -126,60 +193,197 @@
   (() => {
     const REFRESH_MS = 30000;
     const FOCUS_KEY = "service-monitor:search-focused";
-    const input = document.getElementById("search");
-    let timer = setTimeout(refresh, REFRESH_MS);
+    const search = document.getElementById("search");
+    const addToggle = document.getElementById("add-toggle");
+    const addForm = document.getElementById("add-form");
+    const addError = document.getElementById("add-error");
 
-    function refresh() {
-      // The search is in the URL already; keep the cursor in the box if the user was in it.
-      sessionStorage.setItem(FOCUS_KEY, input && document.activeElement === input ? "1" : "");
-      location.reload();
-    }
+    // --- Refresh every 30 s, without getting in the way -----------------------------------------
 
-    if (!input) return;  // no services configured, nothing to search
-
-    const rows = [...document.querySelectorAll("tr[data-name]")];
-    const count = document.getElementById("search-count");
-    const noMatches = document.getElementById("no-matches");
-    const noMatchesQuery = document.getElementById("no-matches-query");
-
-    function applySearch() {
-      const query = input.value.trim();
-      const needle = query.toLowerCase();
-      let shown = 0;
-      for (const row of rows) {
-        const match = row.dataset.name.toLowerCase().includes(needle)
-          || row.dataset.url.toLowerCase().includes(needle);
-        row.hidden = !match;
-        if (match) shown += 1;
-      }
-      count.textContent = query ? `${shown} of ${rows.length}` : "";
-      noMatches.hidden = shown > 0;
-      noMatchesQuery.textContent = query;
-
-      // Keep the search in the address, so a refresh or a shared link shows the same rows.
-      const url = new URL(location.href);
-      if (query) url.searchParams.set("q", query); else url.searchParams.delete("q");
-      history.replaceState(null, "", url);
-    }
-
-    input.addEventListener("input", () => {
-      applySearch();
-      // Do not reload the page under someone who is typing.
+    let timer;
+    function scheduleRefresh() {
       clearTimeout(timer);
       timer = setTimeout(refresh, REFRESH_MS);
-    });
-    input.addEventListener("keydown", (event) => {
-      if (event.key === "Escape" && input.value) {
-        input.value = "";
+    }
+    function refresh() {
+      if (!addForm.hidden) return scheduleRefresh();  // a reload would lose a half-filled form
+      // The search is in the URL already; keep the cursor in the box if the user was in it.
+      sessionStorage.setItem(FOCUS_KEY, search && document.activeElement === search ? "1" : "");
+      location.reload();
+    }
+    scheduleRefresh();
+
+    // --- Search ------------------------------------------------------------------------------
+
+    if (search) {
+      const rows = [...document.querySelectorAll("tr[data-name]")];
+      const count = document.getElementById("search-count");
+      const noMatches = document.getElementById("no-matches");
+      const noMatchesQuery = document.getElementById("no-matches-query");
+
+      const applySearch = () => {
+        const query = search.value.trim();
+        const needle = query.toLowerCase();
+        let shown = 0;
+        for (const row of rows) {
+          const match = row.dataset.name.toLowerCase().includes(needle)
+            || row.dataset.url.toLowerCase().includes(needle);
+          row.hidden = !match;
+          if (match) shown += 1;
+        }
+        count.textContent = query ? `${shown} of ${rows.length}` : "";
+        noMatches.hidden = shown > 0;
+        noMatchesQuery.textContent = query;
+
+        // Keep the search in the address, so a refresh or a shared link shows the same rows.
+        const url = new URL(location.href);
+        if (query) url.searchParams.set("q", query); else url.searchParams.delete("q");
+        history.replaceState(null, "", url);
+      };
+
+      search.addEventListener("input", () => {
         applySearch();
+        scheduleRefresh();  // do not reload the page under someone who is typing
+      });
+      search.addEventListener("keydown", (event) => {
+        if (event.key === "Escape" && search.value) {
+          search.value = "";
+          applySearch();
+        }
+      });
+      search.form.addEventListener("submit", (event) => event.preventDefault());
+
+      if (sessionStorage.getItem(FOCUS_KEY)) {
+        sessionStorage.removeItem(FOCUS_KEY);
+        search.focus();
+        search.setSelectionRange(search.value.length, search.value.length);
+      }
+    }
+
+    // --- Add a service -----------------------------------------------------------------------
+
+    const setAddFormOpen = (open) => {
+      addForm.hidden = !open;
+      addToggle.setAttribute("aria-expanded", String(open));
+      if (open) {
+        addForm.elements.namedItem("url").focus();
+      } else {
+        addForm.reset();
+        addError.hidden = true;
+        addToggle.focus();
+      }
+    };
+
+    addToggle.hidden = false;
+    addToggle.addEventListener("click", () => setAddFormOpen(addForm.hidden));
+    document.getElementById("add-cancel").addEventListener("click", () => setAddFormOpen(false));
+    addForm.addEventListener("keydown", (event) => {
+      if (event.key === "Escape") setAddFormOpen(false);
+    });
+
+    addForm.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const data = new FormData(addForm);
+      const url = data.get("url").trim();
+      const service = {
+        name: data.get("name").trim() || hostOf(url),
+        url,
+        method: data.get("method"),
+        expected_status: Number(data.get("expected_status")),
+        interval: Number(data.get("interval")),
+        timeout: Number(data.get("timeout")),
+      };
+      const submit = addForm.querySelector('button[type="submit"]');
+      submit.disabled = true;
+      submit.textContent = "Adding…";
+      addError.hidden = true;
+      try {
+        const response = await sendJson("POST", "/api/services", service);
+        if (!response.ok) throw new Error(await problem(response));
+        const created = await response.json();
+        await firstCheck(created.id, service.timeout);
+        // Show the whole list again, so the new service is not hidden by a search.
+        addForm.hidden = true;
+        const page = new URL(location.href);
+        page.searchParams.delete("q");
+        location.replace(page);
+      } catch (error) {
+        addError.textContent = error.message;
+        addError.hidden = false;
+        submit.disabled = false;
+        submit.textContent = "Add";
       }
     });
-    input.form.addEventListener("submit", (event) => event.preventDefault());
 
-    if (sessionStorage.getItem(FOCUS_KEY)) {
-      sessionStorage.removeItem(FOCUS_KEY);
-      input.focus();
-      input.setSelectionRange(input.value.length, input.value.length);
+    // --- Remove a service --------------------------------------------------------------------
+
+    for (const button of document.querySelectorAll("button.remove")) {
+      const row = button.closest("tr");
+      button.hidden = false;
+      button.addEventListener("click", async () => {
+        if (!confirm(`Stop monitoring “${row.dataset.name}”? Its history is kept.`)) return;
+        button.disabled = true;
+        try {
+          const response = await sendJson("DELETE", `/api/services/${row.dataset.id}`);
+          // 404: someone removed it already, which is what was asked.
+          if (!response.ok && response.status !== 404) throw new Error(await problem(response));
+          location.reload();
+        } catch (error) {
+          button.disabled = false;
+          alert(error.message);
+        }
+      });
+    }
+
+    // --- Helpers -----------------------------------------------------------------------------
+
+    async function sendJson(method, path, body) {
+      try {
+        return await fetch(path, {
+          method,
+          headers: body === undefined ? {} : {"Content-Type": "application/json"},
+          body: body === undefined ? undefined : JSON.stringify(body),
+        });
+      } catch {
+        throw new Error("Could not reach the monitor. Is it running?");
+      }
+    }
+
+    // FastAPI errors: {"detail": "text"}, or for invalid input {"detail": [{loc, msg}, ...]}.
+    async function problem(response) {
+      try {
+        const {detail} = await response.json();
+        const capitalized = (text) => text.charAt(0).toUpperCase() + text.slice(1);
+        if (typeof detail === "string") return capitalized(detail);
+        if (Array.isArray(detail)) {
+          return detail.map(({loc, msg}) => {
+            const field = loc.filter((part) => part !== "body").join(".");
+            const text = msg.replace(/^Value error, /, "");
+            return capitalized(field ? `${field}: ${text}` : text);
+          }).join("; ");
+        }
+      } catch {
+        // not JSON: fall through to the status line
+      }
+      return `The monitor answered ${response.status} ${response.statusText}.`;
+    }
+
+    // Wait for the first check, so the new row shows a result rather than "No data yet".
+    async function firstCheck(id, timeoutSeconds) {
+      const deadline = Date.now() + (timeoutSeconds + 2) * 1000;
+      while (Date.now() < deadline) {
+        const response = await fetch(`/api/services/${id}/checks?limit=1`);
+        if (response.ok && (await response.json()).length > 0) return;
+        await new Promise((resolve) => setTimeout(resolve, 300));
+      }
+    }
+
+    function hostOf(url) {
+      try {
+        return new URL(url).hostname;
+      } catch {
+        return "";
+      }
     }
   })();
 </script>
