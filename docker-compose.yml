@@ -1,0 +1,35 @@
+services:
+  db:
+    image: postgres:18
+    environment:
+      POSTGRES_USER: monitor
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-monitor}
+      POSTGRES_DB: monitor
+    ports:
+      # Only for running the app or the database tests on the host; 5433 avoids a local PostgreSQL.
+      - "127.0.0.1:5433:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U monitor -d monitor"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  monitor:
+    build: .
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      MONITOR_DATABASE_URL: postgresql://monitor:${POSTGRES_PASSWORD:-monitor}@db:5432/monitor
+      MONITOR_ALERT_WEBHOOK_URL: ${MONITOR_ALERT_WEBHOOK_URL:-}
+    ports:
+      - "127.0.0.1:8000:8000"
+    volumes:
+      # Edit services.toml and restart the container; no rebuild needed.
+      - ./services.toml:/app/services.toml:ro
+    restart: unless-stopped
+
+volumes:
+  pgdata:

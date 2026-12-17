@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="refresh" content="30">
+  <title>Service Monitor</title>
+  <style>
+    :root {
+      --bg: #f5f6f8; --card: #fff; --text: #1d2330; --muted: #6b7280; --line: #e5e7eb;
+      --up: #15803d; --up-bg: #dcfce7; --down: #b91c1c; --down-bg: #fee2e2;
+      --none: #6b7280; --none-bg: #f3f4f6;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; padding: 32px 16px; background: var(--bg); color: var(--text);
+      font: 14px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    }
+    main { max-width: 1100px; margin: 0 auto; }
+    header { display: flex; justify-content: space-between; align-items: baseline; gap: 16px; }
+    h1 { margin: 0 0 4px; font-size: 22px; }
+    .muted { color: var(--muted); }
+    .counts { display: flex; gap: 12px; margin: 20px 0; }
+    .count { background: var(--card); border: 1px solid var(--line); border-radius: 10px;
+             padding: 12px 16px; min-width: 120px; }
+    .count b { display: block; font-size: 22px; }
+    .table-wrap { background: var(--card); border: 1px solid var(--line); border-radius: 10px;
+                  overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; }
+    th, td { padding: 10px 14px; text-align: left; border-bottom: 1px solid var(--line);
+             white-space: nowrap; }
+    th { font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+    tr:last-child td { border-bottom: 0; }
+    td.num { text-align: right; font-variant-numeric: tabular-nums; }
+    .url { font-size: 12px; color: var(--muted); }
+    .error { white-space: normal; color: var(--down); font-size: 12px; }
+    .pill { display: inline-block; padding: 2px 10px; border-radius: 999px; font-weight: 600;
+            font-size: 12px; }
+    .pill.up { color: var(--up); background: var(--up-bg); }
+    .pill.down { color: var(--down); background: var(--down-bg); }
+    .pill.none { color: var(--none); background: var(--none-bg); }
+    .empty { padding: 32px; text-align: center; }
+  </style>
+</head>
+<body>
+<main>
+  {% set up = services | selectattr("last_ok", "true") | list | length %}
+  {% set down = services | selectattr("last_ok", "false") | list | length %}
+  <header>
+    <div>
+      <h1>Service Monitor</h1>
+      <div class="muted">Statistics for the last {{ window_hours }} h · refreshes every 30 s</div>
+    </div>
+    <a class="muted" href="/docs">API docs</a>
+  </header>
+
+  <section class="counts">
+    <div class="count"><b>{{ services | length }}</b><span class="muted">services</span></div>
+    <div class="count"><b style="color: var(--up)">{{ up }}</b><span class="muted">up</span></div>
+    <div class="count"><b style="color: var(--down)">{{ down }}</b><span class="muted">down</span></div>
+  </section>
+
+  <div class="table-wrap">
+    {% if services %}
+    <table>
+      <thead>
+        <tr>
+          <th>Service</th>
+          <th>Status</th>
+          <th class="num">HTTP</th>
+          <th class="num">Latency</th>
+          <th class="num">Uptime</th>
+          <th class="num">p95</th>
+          <th class="num">Checks</th>
+          <th>Last check (UTC)</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for s in services %}
+        <tr>
+          <td>
+            <div>{{ s.name }}</div>
+            <div class="url">{{ s.url }}</div>
+            {% if s.last_ok is false and s.last_error %}<div class="error">{{ s.last_error }}</div>{% endif %}
+          </td>
+          <td>
+            {% if s.last_ok is none %}<span class="pill none">No data yet</span>
+            {% elif s.last_ok %}<span class="pill up">Up</span>
+            {% else %}<span class="pill down">Down</span>{% endif %}
+          </td>
+          <td class="num">{{ s.last_status_code if s.last_status_code is not none else "–" }}</td>
+          <td class="num">{{ "%.0f ms" | format(s.last_latency_ms) if s.last_latency_ms is not none else "–" }}</td>
+          <td class="num">{{ "%.2f %%" | format(s.uptime_pct) if s.uptime_pct is not none else "–" }}</td>
+          <td class="num">{{ "%.0f ms" | format(s.p95_latency_ms) if s.p95_latency_ms is not none else "–" }}</td>
+          <td class="num">{{ s.checks }}</td>
+          <td>{{ s.last_checked_at.strftime("%Y-%m-%d %H:%M:%S") if s.last_checked_at else "–" }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {% else %}
+    <div class="empty muted">No services configured.</div>
+    {% endif %}
+  </div>
+</main>
+</body>
+</html>
