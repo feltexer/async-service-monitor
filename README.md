@@ -15,6 +15,9 @@ Jinja2 · Docker Compose · pytest · GitHub Actions
   service never delays the others. A semaphore caps the number of requests in flight.
 - **Real HTTP checks.** One shared `httpx.AsyncClient` with keep-alive. Timeouts, DNS and
   connection errors, and unexpected status codes all become a failed check with a readable reason.
+- **Two timings per check.** Time to first byte (until the response headers arrive) and latency
+  (until the whole body is downloaded). The timeout is one deadline for the whole check, so a
+  server that trickles its response cannot pass for healthy.
 - **Validated configuration.** Services live in a TOML file validated by Pydantic: only
   `http(s)` URLs, sane intervals, a timeout shorter than the interval, unique names, no unknown
   keys. Database credentials come from the environment, never from the code.
@@ -83,11 +86,11 @@ service-monitor serve
 ```
 
 ```text
-SERVICE             STATUS  HTTP  LATENCY  DETAIL
-GitHub API          UP      200   212 ms
-Python.org          UP      200   95 ms
-Example domain      UP      200   140 ms
-Always down (demo)  DOWN    503   610 ms   expected HTTP 200, got 503
+SERVICE             STATUS  HTTP  TTFB    LATENCY  DETAIL
+GitHub API          UP      200   140 ms  141 ms
+Python.org          UP      200   129 ms  130 ms
+Example domain      UP      200   88 ms   89 ms
+Always down (demo)  DOWN    503   379 ms  380 ms   expected HTTP 200, got 503
 ```
 
 ## Configuration
@@ -138,7 +141,7 @@ website cannot add them through your browser.
 | `GET` | `/?q=github` | The dashboard (HTML); `q` keeps only services whose name or URL contains it |
 | `GET` | `/health` | `{"status": "ok"}`, or 503 when the database is unreachable |
 | `GET` | `/api/services?window_hours=24` | Every active service: latest check, uptime %, p95 latency |
-| `GET` | `/api/services/{id}/checks?limit=50` | The latest checks of one service, newest first |
+| `GET` | `/api/services/{id}/checks?limit=50` | The latest checks of one service, newest first, each with `latency_ms` and `ttfb_ms` |
 | `POST` | `/api/services` | Adds a service (JSON body, fields as in `services.toml`): 201, or 409 if the name is taken |
 | `DELETE` | `/api/services/{id}` | Removes a service added through the API: 204, or 409 for one of `services.toml` |
 
@@ -152,6 +155,7 @@ website cannot add them through your browser.
   "last_ok": true,
   "last_status_code": 200,
   "last_latency_ms": 212.4,
+  "last_ttfb_ms": 201.7,
   "last_error": null,
   "last_checked_at": "2026-12-17T12:00:00Z",
   "checks": 2880,

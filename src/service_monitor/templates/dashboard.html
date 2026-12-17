@@ -146,7 +146,8 @@
           <th>Service</th>
           <th>Status</th>
           <th class="num">HTTP</th>
-          <th class="num">Latency</th>
+          <th class="num" title="Time to first byte: until the response headers arrived">TTFB</th>
+          <th class="num" title="Until the whole response was downloaded">Latency</th>
           <th class="num">Uptime</th>
           <th class="num">p95</th>
           <th class="num">Checks</th>
@@ -168,6 +169,7 @@
             {% else %}<span class="pill down">Down</span>{% endif %}
           </td>
           <td class="num">{{ s.last_status_code if s.last_status_code is not none else "–" }}</td>
+          <td class="num">{{ "%.0f ms" | format(s.last_ttfb_ms) if s.last_ttfb_ms is not none else "–" }}</td>
           <td class="num">{{ "%.0f ms" | format(s.last_latency_ms) if s.last_latency_ms is not none else "–" }}</td>
           <td class="num">{{ "%.2f %%" | format(s.uptime_pct) if s.uptime_pct is not none else "–" }}</td>
           <td class="num">{{ "%.0f ms" | format(s.p95_latency_ms) if s.p95_latency_ms is not none else "–" }}</td>
@@ -180,7 +182,7 @@
         </tr>
         {% endfor %}
         <tr id="no-matches"{% if shown > 0 %} hidden{% endif %}>
-          <td colspan="9" class="empty muted">No services match “<span id="no-matches-query">{{ query }}</span>”.</td>
+          <td colspan="10" class="empty muted">No services match “<span id="no-matches-query">{{ query }}</span>”.</td>
         </tr>
       </tbody>
     </table>

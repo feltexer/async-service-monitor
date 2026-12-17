@@ -27,8 +27,13 @@ CREATE TABLE IF NOT EXISTS checks (
     ok          BOOLEAN NOT NULL,
     status_code INTEGER,
     latency_ms  DOUBLE PRECISION NOT NULL CHECK (latency_ms >= 0),
-    error       TEXT
+    error       TEXT,
+    -- Time to first byte; NULL when no response arrived, and for checks older than the column.
+    ttfb_ms     DOUBLE PRECISION CHECK (ttfb_ms >= 0)
 );
+
+-- Databases created before the time to first byte was measured.
+ALTER TABLE checks ADD COLUMN IF NOT EXISTS ttfb_ms DOUBLE PRECISION CHECK (ttfb_ms >= 0);
 
 -- Every read filters by service and orders by time: "latest check" and "checks in the window".
 CREATE INDEX IF NOT EXISTS checks_service_checked_at_idx ON checks (service_id, checked_at DESC);

@@ -71,8 +71,8 @@ class ServiceInFileError(Exception):
 
 
 _INSERT_CHECK = """
-INSERT INTO checks (service_id, checked_at, ok, status_code, latency_ms, error)
-VALUES ($1, $2, $3, $4, $5, $6)
+INSERT INTO checks (service_id, checked_at, ok, status_code, latency_ms, error, ttfb_ms)
+VALUES ($1, $2, $3, $4, $5, $6, $7)
 """
 
 # One row per active service: its latest check (whenever it was) and statistics over the window.
@@ -86,6 +86,7 @@ SELECT s.id,
        latest.ok          AS last_ok,
        latest.status_code AS last_status_code,
        latest.latency_ms  AS last_latency_ms,
+       latest.ttfb_ms     AS last_ttfb_ms,
        latest.error       AS last_error,
        latest.checked_at  AS last_checked_at,
        stats.checks,
@@ -93,7 +94,7 @@ SELECT s.id,
        stats.p95_latency_ms
 FROM services AS s
 LEFT JOIN LATERAL (
-    SELECT c.ok, c.status_code, c.latency_ms, c.error, c.checked_at
+    SELECT c.ok, c.status_code, c.latency_ms, c.ttfb_ms, c.error, c.checked_at
     FROM checks AS c
     WHERE c.service_id = s.id
     ORDER BY c.checked_at DESC
@@ -113,7 +114,7 @@ ORDER BY s.name
 """
 
 _RECENT_CHECKS = """
-SELECT checked_at, ok, status_code, latency_ms, error
+SELECT checked_at, ok, status_code, latency_ms, ttfb_ms, error
 FROM checks
 WHERE service_id = $1
 ORDER BY checked_at DESC
@@ -131,6 +132,7 @@ class ServiceSummary:
     last_ok: bool | None
     last_status_code: int | None
     last_latency_ms: float | None
+    last_ttfb_ms: float | None  # time to first byte of the latest check
     last_error: str | None
     last_checked_at: datetime | None
     checks: int  # checks inside the statistics window
@@ -144,6 +146,7 @@ class CheckRecord:
     ok: bool
     status_code: int | None
     latency_ms: float
+    ttfb_ms: float | None  # None when no response arrived
     error: str | None
 
 
@@ -235,6 +238,7 @@ class Repository:
             result.status_code,
             result.latency_ms,
             result.error,
+            result.ttfb_ms,
         )
 
     async def summaries(self, window: timedelta) -> list[ServiceSummary]:
@@ -249,6 +253,7 @@ class Repository:
                 last_ok=row["last_ok"],
                 last_status_code=row["last_status_code"],
                 last_latency_ms=row["last_latency_ms"],
+                last_ttfb_ms=row["last_ttfb_ms"],
                 last_error=row["last_error"],
                 last_checked_at=row["last_checked_at"],
                 checks=row["checks"],
@@ -271,6 +276,7 @@ class Repository:
                 ok=row["ok"],
                 status_code=row["status_code"],
                 latency_ms=row["latency_ms"],
+                ttfb_ms=row["ttfb_ms"],
                 error=row["error"],
             )
             for row in rows

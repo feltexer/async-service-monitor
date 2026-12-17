@@ -31,6 +31,7 @@ HEALTHY = ServiceSummary(
     last_ok=True,
     last_status_code=200,
     last_latency_ms=84.2,
+    last_ttfb_ms=61.0,
     last_error=None,
     last_checked_at=NOW,
     checks=120,
@@ -46,6 +47,7 @@ NEW = ServiceSummary(
     last_ok=None,
     last_status_code=None,
     last_latency_ms=None,
+    last_ttfb_ms=None,
     last_error=None,
     last_checked_at=None,
     checks=0,
@@ -71,7 +73,9 @@ class FakeRepository:
         return service_id == 1
 
     async def recent_checks(self, service_id: int, limit: int) -> list[CheckRecord]:
-        record = CheckRecord(checked_at=NOW, ok=True, status_code=200, latency_ms=84.2, error=None)
+        record = CheckRecord(
+            checked_at=NOW, ok=True, status_code=200, latency_ms=84.2, ttfb_ms=61.0, error=None
+        )
         return [record][:limit]
 
     async def add_service(self, service: ServiceConfig) -> int:
@@ -158,6 +162,7 @@ def test_recent_checks_of_a_service(client: TestClient) -> None:
     [check] = response.json()
     assert check["ok"] is True
     assert check["status_code"] == 200
+    assert check["ttfb_ms"] == 61.0
 
 
 def test_checks_of_an_unknown_service_are_404(client: TestClient) -> None:
@@ -171,6 +176,7 @@ def test_dashboard_shows_every_service(client: TestClient) -> None:
     assert response.headers["content-type"].startswith("text/html")
     assert "GitHub API" in response.text
     assert "99.17 %" in response.text
+    assert "61 ms" in response.text  # time to first byte
     assert "No data yet" in response.text
     assert visible_rows(response.text) == ["GitHub API", "Fresh service"]
 

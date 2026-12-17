@@ -52,6 +52,7 @@ def check(ok: bool, latency_ms: float, minutes_ago: float) -> CheckResult:
         checked_at=datetime.now(UTC) - timedelta(minutes=minutes_ago),
         status_code=200 if ok else None,
         error=None if ok else "timed out after 5s",
+        ttfb_ms=latency_ms / 2 if ok else None,
     )
 
 
@@ -92,6 +93,7 @@ async def test_summary_computes_uptime_and_p95(
     assert summary.p95_latency_ms == pytest.approx(290.0)
     assert summary.last_ok is True
     assert summary.last_latency_ms == 300.0
+    assert summary.last_ttfb_ms == 150.0
 
 
 async def test_old_checks_fall_outside_the_window(
@@ -105,6 +107,7 @@ async def test_old_checks_fall_outside_the_window(
     assert summary.checks == 0
     assert summary.uptime_pct is None
     assert summary.last_ok is False  # the latest check is shown whatever its age
+    assert summary.last_ttfb_ms is None  # no response, so no first byte
 
 
 async def test_recent_checks_newest_first(
@@ -117,6 +120,7 @@ async def test_recent_checks_newest_first(
     records = await repository.recent_checks(service_id, limit=2)
 
     assert [record.latency_ms for record in records] == [10.0, 20.0]
+    assert [record.ttfb_ms for record in records] == [5.0, 10.0]
     assert await repository.service_exists(service_id)
     assert not await repository.service_exists(service_id + 1)
 

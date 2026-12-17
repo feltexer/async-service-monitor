@@ -70,13 +70,14 @@ async def run_checks(services: Sequence[ServiceConfig]) -> list[CheckResult]:
 
 
 def format_table(services: Sequence[ServiceConfig], results: Sequence[CheckResult]) -> str:
-    rows = [("SERVICE", "STATUS", "HTTP", "LATENCY", "DETAIL")]
+    rows = [("SERVICE", "STATUS", "HTTP", "TTFB", "LATENCY", "DETAIL")]
     for service, result in zip(services, results, strict=True):
         rows.append(
             (
                 service.name,
                 "UP" if result.ok else "DOWN",
                 str(result.status_code) if result.status_code is not None else "-",
+                f"{result.ttfb_ms:.0f} ms" if result.ttfb_ms is not None else "-",
                 f"{result.latency_ms:.0f} ms",
                 result.error or "",
             )
