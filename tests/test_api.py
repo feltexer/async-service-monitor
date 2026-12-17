@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from datetime import UTC, datetime, timedelta
 from html.parser import HTMLParser
 from typing import Any
@@ -212,6 +213,26 @@ def test_dashboard_window_links_keep_the_search(client: TestClient) -> None:
     assert 'href="?window_hours=1&amp;q=git"' in response.text
     assert 'href="?q=git"' in response.text  # 24 h is the default, so it is left out
     assert 'href="?window_hours=168&amp;q=git" data-window aria-current="page"' in response.text
+
+
+def test_dashboard_loads_nothing_from_other_sites(client: TestClient) -> None:
+    page = client.get("/").text
+    loaded = re.findall(r'<(?:link|script|img)\b[^>]*?\b(?:href|src)="([^"]*)"', page)
+    loaded += re.findall(r'url\("([^"]*)"\)', page)  # @font-face in the stylesheet
+
+    assert len(loaded) == 5  # the icon, two preloads, two fonts
+    assert [url for url in loaded if not url.startswith(("/", "data:"))] == []
+
+
+def test_the_fonts_of_the_dashboard_are_served(client: TestClient) -> None:
+    fonts = set(re.findall(r'"(/static/fonts/[^"]+)"', client.get("/").text))
+
+    assert fonts == {"/static/fonts/Geist-Variable.woff2", "/static/fonts/GeistMono-Variable.woff2"}
+    for path in sorted(fonts):
+        response = client.get(path)
+        assert response.status_code == 200
+        assert response.headers["content-type"] == "font/woff2"
+        assert response.content[:4] == b"wOF2"
 
 
 @pytest.mark.parametrize(

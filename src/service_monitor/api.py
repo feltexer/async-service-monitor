@@ -10,6 +10,7 @@ import asyncio
 import contextlib
 import functools
 import logging
+import mimetypes
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -17,6 +18,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, FastAPI, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse
+from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
 from service_monitor import __version__, view
@@ -38,6 +40,11 @@ log = logging.getLogger(__name__)
 
 TEMPLATES = Jinja2Templates(directory=Path(__file__).parent / "templates")
 TEMPLATES.env.filters.update(view.FILTERS)
+# The dashboard's fonts, so the page needs nothing from another site. Python 3.12 knows no type
+# for .woff2, and the slim image has no /etc/mime.types to supply one: without this line the
+# fonts would be served as application/octet-stream.
+STATIC = Path(__file__).parent / "static"
+mimetypes.add_type("font/woff2", ".woff2")
 
 router = APIRouter()
 
@@ -51,6 +58,7 @@ def create_app(settings: Settings | None = None, *, start_monitoring: bool = Tru
     )
     app.state.settings = settings or Settings()
     app.include_router(router)
+    app.mount("/static", StaticFiles(directory=STATIC), name="static")
     return app
 
 

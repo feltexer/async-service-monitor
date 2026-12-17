@@ -33,7 +33,7 @@ build-backend = "setuptools.build_meta"
 where = ["src"]
 
 [tool.setuptools.package-data]
-service_monitor = ["schema.sql", "templates/*.html"]
+service_monitor = ["schema.sql", "templates/*.html", "static/fonts/*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
