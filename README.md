@@ -6,6 +6,9 @@ An asynchronous uptime and latency monitor for HTTP services. It checks every se
 schedule, stores each result in PostgreSQL, alerts when a service goes down or recovers, and shows
 uptime and p95 latency through a REST API and a small dashboard.
 
+**[Live demo](https://feltexer.github.io/async-service-monitor/)**: the dashboard with sample
+data, on GitHub Pages. Search, filters, the windows and the themes all work.
+
 ![The dashboard: summary tiles, then a row per service with its status, uptime bars and a latency sparkline for the last 24 hours, TTFB, p95 and the time of the last check](docs/dashboard.png)
 
 <sub>The dashboard with sample data: one service is down, one had a few failed checks, and one is
@@ -68,6 +71,7 @@ flowchart LR
 | [`api.py`](src/service_monitor/api.py) | FastAPI app, lifespan, routes, dashboard |
 | [`view.py`](src/service_monitor/view.py) | What the dashboard shows: uptime bars, sparklines, summary |
 | [`cli.py`](src/service_monitor/cli.py) | `serve` and `check` commands |
+| [`demo.py`](src/service_monitor/demo.py) | The static demo for GitHub Pages: sample data through the real template |
 
 ## Quick start (Docker)
 
@@ -191,6 +195,19 @@ ruff check . && mypy      # lint and strict type checking
   `dependency_overrides`.
 - CI runs lint, mypy and every test, including the database ones against a PostgreSQL service
   container.
+
+## Demo site
+
+[`pages.yml`](.github/workflows/pages.yml) publishes a static copy of the dashboard to GitHub
+Pages on every push to `main`, and once a day so that its dates stay recent. It renders the real
+template, with a week of simulated checks behind every number, so the tiles, the bars and the
+percentages of each window agree. Only `example.org` hosts have incidents: the demo shows no
+outage of a real service. Adding and removing services need the server, so the demo has neither.
+
+```bash
+python -m service_monitor.demo site --repo-url https://github.com/feltexer/async-service-monitor
+python -m http.server -d site   # then open http://127.0.0.1:8000
+```
 
 ## Design decisions
 
