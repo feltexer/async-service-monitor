@@ -5,13 +5,13 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light dark">
   <!-- With scripts on, the page script refreshes instead, without interrupting a search. -->
-  <noscript><meta http-equiv="refresh" content="30"></noscript>
+  {% if not demo %}<noscript><meta http-equiv="refresh" content="30"></noscript>{% endif %}
   <title>{% if overview.down %}({{ overview.down }} down) {% endif %}Service Monitor</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect width='24' height='24' rx='6' fill='%23111318'/%3E%3Cpath d='M20 12h-3l-2.5 6.5-5-13L7 12H4' fill='none' stroke='%237C8CFF' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
   <!-- Geist and Geist Mono come with the app (SIL Open Font License, static/fonts/OFL.txt).
        Fonts are fetched in CORS mode, so the preloads need crossorigin to be reused. -->
-  <link rel="preload" href="/static/fonts/Geist-Variable.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="preload" href="/static/fonts/GeistMono-Variable.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="{{ static_url }}/fonts/Geist-Variable.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="{{ static_url }}/fonts/GeistMono-Variable.woff2" as="font" type="font/woff2" crossorigin>
   <script>
     // The theme picked with the switch, set before the first paint so that a reload never flashes
     // the other one. With none picked, the page follows the system.
@@ -23,11 +23,11 @@
   <style>
     @font-face {
       font-family: "Geist"; font-style: normal; font-weight: 100 900; font-display: swap;
-      src: url("/static/fonts/Geist-Variable.woff2") format("woff2");
+      src: url("{{ static_url }}/fonts/Geist-Variable.woff2") format("woff2");
     }
     @font-face {
       font-family: "Geist Mono"; font-style: normal; font-weight: 100 900; font-display: swap;
-      src: url("/static/fonts/GeistMono-Variable.woff2") format("woff2");
+      src: url("{{ static_url }}/fonts/GeistMono-Variable.woff2") format("woff2");
     }
     /* Each color is light-dark(light theme, dark theme). color-scheme picks the side: the system's
        until the switch sets data-theme. */
@@ -105,6 +105,10 @@
     .segmented a:hover { color: var(--text); }
     .segmented a[aria-current] { background: var(--selected); color: var(--text); font-weight: 500; }
     .docs { padding: 0 8px; font-size: 13px; }
+    .demo-note { margin: 0; padding: 10px 16px; font-size: 13px; color: var(--muted);
+                 background: var(--surface); border: 1px solid var(--line);
+                 border-left: 3px solid var(--accent); border-radius: 10px; }
+    .demo-note strong { font-weight: 500; color: var(--text); }
 
     /* The theme switch: its knob covers the sun in the light theme and the moon in the dark. */
     .theme-switch { position: relative; width: 60px; height: 32px; padding: 0; flex: none;
@@ -256,8 +260,13 @@
     }
   </style>
 </head>
-<body>
+<body{% if demo %} data-demo data-built-at="{{ demo.built_at }}"{% endif %}>
 <main>
+  {% if demo %}
+  <p class="demo-note"><strong>Demo with sample data.</strong> Nothing on this page is checked live:
+    the monitor itself runs as a service, with its history in PostgreSQL.
+    <a href="{{ demo.repo_url }}">Source and setup on GitHub</a></p>
+  {% endif %}
   <header>
     <div class="brand">
       <span class="logo">
@@ -266,11 +275,12 @@
       </span>
       <div>
         <h1>Service Monitor</h1>
-        <p class="subtitle">Statistics for the last {{ window_label }} · refreshes every 30 s</p>
+        <p class="subtitle">Statistics for the last {{ window_label }} · {% if demo %}sample data{% else %}refreshes every 30 s{% endif %}</p>
       </div>
     </div>
     <div class="header-actions">
-      <a class="docs" href="/docs">API docs</a>
+      {% if demo %}<a class="docs" href="{{ demo.repo_url }}">GitHub</a>
+      {% else %}<a class="docs" href="/docs">API docs</a>{% endif %}
       {# Without the page script there is no switch, and the page follows the system theme. #}
       <button id="theme-toggle" class="theme-switch" type="button" role="switch" aria-checked="false"
               aria-label="Dark theme" hidden>
@@ -285,15 +295,19 @@
         <a href="{{ link.href }}" data-window{% if link.current %} aria-current="page"{% endif %}>{{ link.label }}</a>
         {% endfor %}
       </nav>
-      {# Adding and removing need the page script, so their buttons appear only with it. #}
+      {# Adding and removing need the page script, so their buttons appear only with it, and a
+         server, so the demo has none. #}
+      {% if not demo %}
       <button id="add-toggle" type="button" class="btn primary" aria-expanded="false"
               aria-controls="add-form" hidden>
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25"
              stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Add service
       </button>
+      {% endif %}
     </div>
   </header>
 
+  {% if not demo %}
   <form id="add-form" class="panel" aria-labelledby="add-title" hidden>
     <h2 id="add-title">Add a service</h2>
     <div class="fields">
@@ -325,6 +339,7 @@
     </details>
     <p id="add-error" class="form-error" role="alert" hidden></p>
   </form>
+  {% endif %}
 
   <section class="summary" aria-label="Summary">
     <div class="tile">
@@ -450,10 +465,10 @@
               {%- else -%}–{%- endif -%}
             </td>
             <td class="actions">
-              {% if s.source == "ui" %}<button type="button" class="remove" title="Stop monitoring {{ s.name }}" aria-label="Stop monitoring {{ s.name }}" hidden>
+              {% if s.source == "ui" %}{% if not demo %}<button type="button" class="remove" title="Stop monitoring {{ s.name }}" aria-label="Stop monitoring {{ s.name }}" hidden>
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
                      stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
-              </button>
+              </button>{% endif %}
               {% else %}<span class="source" title="Listed in services.toml: remove it from the file">
                 <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
                      stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
@@ -488,6 +503,8 @@
   (() => {
     const REFRESH_MS = 30000;
     const FOCUS_KEY = "service-monitor:search-focused";
+    // The static demo of GitHub Pages: no server to refresh from, add to or remove from.
+    const DEMO = "demo" in document.body.dataset;
     const search = document.getElementById("search");
     const addToggle = document.getElementById("add-toggle");
     const addForm = document.getElementById("add-form");
@@ -520,6 +537,7 @@
 
     let timer;
     function scheduleRefresh() {
+      if (DEMO) return;
       clearTimeout(timer);
       timer = setTimeout(refresh, REFRESH_MS);
     }
@@ -533,10 +551,15 @@
 
     // --- "31 s ago", with the exact time on hover ---------------------------------------------
 
+    // The demo was rendered once: its times move along from then, as a live page's would.
+    const shift = DEMO ? Date.now() - Date.parse(document.body.dataset.builtAt) : 0;
+    const at = (time) => Date.parse(time.dateTime) + shift;
     const times = [...document.querySelectorAll("time[data-ago]")];
-    for (const time of times) time.title = `${time.textContent} UTC`;
-    const ago = (iso) => {
-      const seconds = Math.max(0, Math.round((Date.now() - Date.parse(iso)) / 1000));
+    for (const time of times) {
+      time.title = `${new Date(at(time)).toISOString().slice(0, 19).replace("T", " ")} UTC`;
+    }
+    const ago = (moment) => {
+      const seconds = Math.max(0, Math.round((Date.now() - moment) / 1000));
       if (seconds < 60) return `${seconds} s ago`;
       const minutes = Math.floor(seconds / 60);
       if (minutes < 60) return `${minutes} min ago`;
@@ -544,7 +567,7 @@
       return hours < 24 ? `${hours} h ago` : `${Math.floor(hours / 24)} d ago`;
     };
     const updateTimes = () => {
-      for (const time of times) time.textContent = ago(time.dateTime);
+      for (const time of times) time.textContent = ago(at(time));
     };
     updateTimes();
     setInterval(updateTimes, 5000);
@@ -566,7 +589,10 @@
         none: "Every service has been checked.",
       };
 
-      let status = new URLSearchParams(location.search).get("status");
+      const params = new URLSearchParams(location.search);
+      // The server fills the box from ?q=; on the static demo, the address has to.
+      if (!search.value) search.value = params.get("q") ?? "";
+      let status = params.get("status");
       if (!Object.hasOwn(STATUS_NAMES, status ?? "")) status = "all";
 
       // The search and the status go in the address, so a refresh or a shared link shows the same
@@ -643,59 +669,61 @@
 
     // --- Add a service -----------------------------------------------------------------------
 
-    const setAddFormOpen = (open) => {
-      addForm.hidden = !open;
-      addToggle.setAttribute("aria-expanded", String(open));
-      if (open) {
-        addForm.elements.namedItem("url").focus();
-      } else {
-        addForm.reset();
-        addError.hidden = true;
-        addToggle.focus();
-      }
-    };
-
-    addToggle.hidden = false;
-    addToggle.addEventListener("click", () => setAddFormOpen(addForm.hidden));
-    document.getElementById("add-cancel").addEventListener("click", () => setAddFormOpen(false));
-    addForm.addEventListener("keydown", (event) => {
-      if (event.key === "Escape") setAddFormOpen(false);
-    });
-
-    addForm.addEventListener("submit", async (event) => {
-      event.preventDefault();
-      const data = new FormData(addForm);
-      const url = data.get("url").trim();
-      const service = {
-        name: data.get("name").trim() || hostOf(url),
-        url,
-        method: data.get("method"),
-        expected_status: Number(data.get("expected_status")),
-        interval: Number(data.get("interval")),
-        timeout: Number(data.get("timeout")),
+    if (addToggle) {  // not on the demo
+      const setAddFormOpen = (open) => {
+        addForm.hidden = !open;
+        addToggle.setAttribute("aria-expanded", String(open));
+        if (open) {
+          addForm.elements.namedItem("url").focus();
+        } else {
+          addForm.reset();
+          addError.hidden = true;
+          addToggle.focus();
+        }
       };
-      const submit = addForm.querySelector('button[type="submit"]');
-      submit.disabled = true;
-      submit.textContent = "Adding…";
-      addError.hidden = true;
-      try {
-        const response = await sendJson("POST", "/api/services", service);
-        if (!response.ok) throw new Error(await problem(response));
-        const created = await response.json();
-        await firstCheck(created.id, service.timeout);
-        // Show the whole list again, so the new service is not hidden by a filter.
-        addForm.hidden = true;
-        const page = new URL(location.href);
-        page.searchParams.delete("q");
-        page.searchParams.delete("status");
-        location.replace(page);
-      } catch (error) {
-        addError.textContent = error.message;
-        addError.hidden = false;
-        submit.disabled = false;
-        submit.textContent = "Add";
-      }
-    });
+
+      addToggle.hidden = false;
+      addToggle.addEventListener("click", () => setAddFormOpen(addForm.hidden));
+      document.getElementById("add-cancel").addEventListener("click", () => setAddFormOpen(false));
+      addForm.addEventListener("keydown", (event) => {
+        if (event.key === "Escape") setAddFormOpen(false);
+      });
+
+      addForm.addEventListener("submit", async (event) => {
+        event.preventDefault();
+        const data = new FormData(addForm);
+        const url = data.get("url").trim();
+        const service = {
+          name: data.get("name").trim() || hostOf(url),
+          url,
+          method: data.get("method"),
+          expected_status: Number(data.get("expected_status")),
+          interval: Number(data.get("interval")),
+          timeout: Number(data.get("timeout")),
+        };
+        const submit = addForm.querySelector('button[type="submit"]');
+        submit.disabled = true;
+        submit.textContent = "Adding…";
+        addError.hidden = true;
+        try {
+          const response = await sendJson("POST", "/api/services", service);
+          if (!response.ok) throw new Error(await problem(response));
+          const created = await response.json();
+          await firstCheck(created.id, service.timeout);
+          // Show the whole list again, so the new service is not hidden by a filter.
+          addForm.hidden = true;
+          const page = new URL(location.href);
+          page.searchParams.delete("q");
+          page.searchParams.delete("status");
+          location.replace(page);
+        } catch (error) {
+          addError.textContent = error.message;
+          addError.hidden = false;
+          submit.disabled = false;
+          submit.textContent = "Add";
+        }
+      });
+    }
 
     // --- Remove a service --------------------------------------------------------------------
 

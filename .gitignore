@@ -12,6 +12,9 @@ dist/
 .mypy_cache/
 .ruff_cache/
 
+# The demo site, built by python -m service_monitor.demo
+site/
+
 # Local settings and secrets
 .env
 

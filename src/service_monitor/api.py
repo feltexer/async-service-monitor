@@ -14,7 +14,7 @@ import mimetypes
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, FastAPI, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse
@@ -28,6 +28,7 @@ from service_monitor.notifier import LogNotifier, Notifier, WebhookNotifier
 from service_monitor.repository import (
     CheckRecord,
     DuplicateServiceError,
+    HistoryBucket,
     Repository,
     ServiceInFileError,
     ServiceNotFoundError,
@@ -220,24 +221,34 @@ async def dashboard(
     services, history = await asyncio.gather(
         repository.summaries(window), repository.history(window, view.BUCKETS)
     )
-    query = q.strip()
+    context = dashboard_context(services, history, window_hours, q.strip(), datetime.now(UTC))
+    return TEMPLATES.TemplateResponse(request, "dashboard.html", context)
+
+
+def dashboard_context(
+    services: list[ServiceSummary],
+    history: dict[int, list[HistoryBucket]],
+    window_hours: int,
+    query: str,
+    now: datetime,
+) -> dict[str, Any]:
+    """What dashboard.html needs. The static demo (demo.py) renders the same, with sample data."""
+    window = timedelta(hours=window_hours)
     # Every row is rendered and the ones that do not match are hidden, so the page script can
     # filter as the user types; without the script the search still works on submit.
     hidden_ids = {service.id for service in services if not matches(service, query)}
-    return TEMPLATES.TemplateResponse(
-        request,
-        "dashboard.html",
-        {
-            "rows": view.rows(services, history, window, datetime.now(UTC)),
-            "overview": view.overview(services),
-            "window_label": view.duration(window),
-            "bucket_label": view.duration(window / view.BUCKETS),
-            "window_links": view.window_links(window_hours, query),
-            "window_hours": window_hours,
-            "query": query,
-            "hidden_ids": hidden_ids,
-        },
-    )
+    return {
+        "rows": view.rows(services, history, window, now),
+        "overview": view.overview(services),
+        "window_label": view.duration(window),
+        "bucket_label": view.duration(window / view.BUCKETS),
+        "window_links": view.window_links(window_hours, query),
+        "window_hours": window_hours,
+        "query": query,
+        "hidden_ids": hidden_ids,
+        "static_url": "/static",
+        "demo": None,  # demo.Demo on the static demo's pages
+    }
 
 
 def matches(service: ServiceSummary, query: str) -> bool:
