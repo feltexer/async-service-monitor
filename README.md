@@ -7,7 +7,8 @@ schedule, stores each result in PostgreSQL, alerts when a service goes down or r
 uptime and p95 latency through a REST API and a small dashboard.
 
 **[Live demo](https://feltexer.github.io/async-service-monitor/)**: the dashboard with sample
-data, on GitHub Pages. Search, filters, the windows and the themes all work.
+data, on GitHub Pages. Search, filters, the windows and the themes all work, and services can be
+added and removed (in your browser tab only: nothing is checked there).
 
 ![The dashboard: summary tiles, then a row per service with its status, uptime bars and a latency sparkline for the last 24 hours, TTFB, p95 and the time of the last check](docs/dashboard.png)
 
@@ -202,7 +203,10 @@ ruff check . && mypy      # lint and strict type checking
 Pages on every push to `main`, and once a day so that its dates stay recent. It renders the real
 template, with a week of simulated checks behind every number, so the tiles, the bars and the
 percentages of each window agree. Only `example.org` hosts have incidents: the demo shows no
-outage of a real service. Adding and removing services need the server, so the demo has neither.
+outage of a real service. Services can be added and removed with the same form and buttons as on
+the live page, but with no server behind the demo, the changes live in the tab's session storage:
+the page script applies them to every window's page and recounts the tiles, an added service waits
+for a first check that never comes, and a new tab starts from the sample data again.
 
 ```bash
 python -m service_monitor.demo site --repo-url https://github.com/feltexer/async-service-monitor

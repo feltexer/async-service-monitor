@@ -109,6 +109,8 @@
                  background: var(--surface); border: 1px solid var(--line);
                  border-left: 3px solid var(--accent); border-radius: 10px; }
     .demo-note strong { font-weight: 500; color: var(--text); }
+    .demo-note button { padding: 0; color: var(--link); background: none; border: 0; }
+    .demo-note button:hover { color: var(--link-hover); }
 
     /* The theme switch: its knob covers the sun in the light theme and the moon in the dark. */
     .theme-switch { position: relative; width: 60px; height: 32px; padding: 0; flex: none;
@@ -153,6 +155,7 @@
     .panel { padding: 20px; background: var(--surface); border: 1px solid var(--line);
              border-radius: var(--radius); box-shadow: 0 1px 2px var(--shadow); }
     .panel h2 { margin: 0 0 14px; font-size: 14px; font-weight: 600; }
+    .form-note { margin: -8px 0 14px; font-size: 13px; color: var(--muted); }
     .fields { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px; }
     .fields label { display: flex; flex-direction: column; gap: 6px; font-size: 12px;
                     color: var(--muted); }
@@ -200,6 +203,9 @@
     /* A line above each row, none below the last: hiding rows by a filter leaves no stray line. */
     tbody > tr > * { border-top: 1px solid var(--row-line); }
     tbody > tr:hover > * { background: var(--hover); }
+    /* A service just added on the demo, so that it is easy to find among the others. */
+    tbody > tr.added > * { animation: added 2.4s ease-in; }
+    @keyframes added { from { background: color-mix(in srgb, var(--accent) 16%, var(--surface)); } }
     .num { text-align: right; font-variant-numeric: tabular-nums; }
     .service { display: flex; flex-direction: column; gap: 2px; }
     .service .name { font-weight: 500; }
@@ -264,8 +270,10 @@
 <main>
   {% if demo %}
   <p class="demo-note"><strong>Demo with sample data.</strong> Nothing on this page is checked live:
-    the monitor itself runs as a service, with its history in PostgreSQL.
-    <a href="{{ demo.repo_url }}">Source and setup on GitHub</a></p>
+    the monitor itself runs as a service, with its history in PostgreSQL. The services you add or
+    remove stay in this tab.
+    <a href="{{ demo.repo_url }}">Source and setup on GitHub</a><span id="demo-reset" hidden> ·
+    <button type="button">Reset the demo</button></span></p>
   {% endif %}
   <header>
     <div class="brand">
@@ -295,21 +303,19 @@
         <a href="{{ link.href }}" data-window{% if link.current %} aria-current="page"{% endif %}>{{ link.label }}</a>
         {% endfor %}
       </nav>
-      {# Adding and removing need the page script, so their buttons appear only with it, and a
-         server, so the demo has none. #}
-      {% if not demo %}
+      {# Adding and removing need the page script, so their buttons appear only with it. On the
+         demo, which has no server, they change the page in this tab only. #}
       <button id="add-toggle" type="button" class="btn primary" aria-expanded="false"
               aria-controls="add-form" hidden>
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25"
              stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Add service
       </button>
-      {% endif %}
     </div>
   </header>
 
-  {% if not demo %}
   <form id="add-form" class="panel" aria-labelledby="add-title" hidden>
     <h2 id="add-title">Add a service</h2>
+    {% if demo %}<p class="form-note">On the demo it is added to this tab only, and nothing checks it.</p>{% endif %}
     <div class="fields">
       <label class="grow">URL
         <input name="url" type="url" required maxlength="2000" placeholder="https://example.org/health">
@@ -339,10 +345,10 @@
     </details>
     <p id="add-error" class="form-error" role="alert" hidden></p>
   </form>
-  {% endif %}
 
+  {# The ids let the demo recount the tiles after services are added or removed. #}
   <section class="summary" aria-label="Summary">
-    <div class="tile">
+    <div id="tile-up" class="tile">
       <span class="tile-label">Up</span>
       <span class="tile-value">{{ overview.up }}<small> / {{ rows | length }}</small></span>
       {% if overview.no_data %}
@@ -353,7 +359,7 @@
       <span class="tile-note">Answering with the expected status</span>
       {% endif %}
     </div>
-    <div class="tile">
+    <div id="tile-down" class="tile">
       <span class="tile-label">Down</span>
       <span class="tile-value{% if overview.down %} down{% endif %}">{{ overview.down }}</span>
       {% if overview.down_names %}
@@ -364,7 +370,7 @@
       <span class="tile-note">No failing services</span>
       {% endif %}
     </div>
-    <div class="tile">
+    <div id="tile-latency" class="tile">
       <span class="tile-label">Median latency</span>
       <span class="tile-value">
         {%- if overview.median_latency_ms is not none -%}
@@ -373,65 +379,27 @@
       </span>
       <span class="tile-note">Latest check of the services that are up</span>
     </div>
-    <div class="tile">
+    <div id="tile-checks" class="tile">
       <span class="tile-label">Checks · {{ window_label }}</span>
       <span class="tile-value">{{ "{:,}".format(overview.checks) }}</span>
       <span class="tile-note">Across {{ rows | length }} service{{ "" if rows | length == 1 else "s" }}</span>
     </div>
   </section>
 
-  <section aria-label="Services">
-    {% if rows %}
-    {% set shown = rows | length - hidden_ids | length %}
-    <div class="toolbar">
-      <form class="search" method="get" role="search">
-        <label class="search-box">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
-               stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
-          <span class="visually-hidden">Search services by name or URL</span>
-          <input id="search" type="search" name="q" value="{{ query }}" maxlength="200"
-                 placeholder="Search by name or URL" autocomplete="off">
-          <kbd id="search-key" title="Press / to search" hidden>/</kbd>
-        </label>
-        {% if window_hours != 24 %}<input type="hidden" name="window_hours" value="{{ window_hours }}">{% endif %}
-      </form>
-      {# The status filter needs the page script; the search also works without it. #}
-      <div id="status-filter" class="chips" role="group" aria-label="Filter by status" hidden>
-        <button type="button" class="chip" data-status="all" aria-pressed="true">All <span class="n">{{ rows | length }}</span></button>
-        <button type="button" class="chip" data-status="up" aria-pressed="false">Up <span class="n">{{ overview.up }}</span></button>
-        <button type="button" class="chip" data-status="down" aria-pressed="false">Down <span class="n">{{ overview.down }}</span></button>
-        {% if overview.no_data %}
-        <button type="button" class="chip" data-status="none" aria-pressed="false">No data <span class="n">{{ overview.no_data }}</span></button>
-        {% endif %}
-      </div>
-      <span id="search-count" class="count" aria-live="polite">{% if query %}{{ shown }} of {{ rows | length }}{% endif %}</span>
-      <span class="order">Down first, then by name</span>
-    </div>
-
-    <div class="table-wrap">
-      <table>
-        <thead>
-          <tr>
-            <th scope="col">Service</th>
-            <th scope="col">Status</th>
-            <th scope="col">Uptime · {{ window_label }}</th>
-            <th scope="col">Latency</th>
-            <th scope="col" class="num" title="Time to first byte: until the response headers arrived">TTFB</th>
-            <th scope="col" class="num" title="95th percentile of the successful checks in the window">p95</th>
-            <th scope="col" class="num">HTTP</th>
-            <th scope="col">Last check</th>
-            <th scope="col"><span class="visually-hidden">Actions</span></th>
-          </tr>
-        </thead>
-        <tbody>
-          {% for row in rows %}
-          {% set s = row.service %}
+  {# A service's row. On the demo it also carries what the page script needs to recount the tiles,
+     and a copy of it with no checks, in the template below, becomes the row of each service
+     added there. #}
+  {% macro service_row(row, hidden=false) %}
+  {%- set s = row.service -%}
           <tr class="{{ row.status }}" data-id="{{ s.id }}" data-name="{{ s.name }}" data-url="{{ s.url }}"
-              data-status="{{ row.status }}"{% if s.id in hidden_ids %} hidden{% endif %}>
+              data-status="{{ row.status }}"
+              {%- if demo %} data-checks="{{ s.checks }}"
+              {%- if row.status == "up" and s.last_latency_ms is not none %} data-latency="{{ s.last_latency_ms }}"{% endif %}
+              {%- endif %}{% if hidden %} hidden{% endif %}>
             <th scope="row">
               <div class="service">
                 <span class="name">{{ s.name }}</span>
-                <span class="meta"><span class="url">{{ s.url | short_url }}</span> · every {{ s.interval_seconds | every }}</span>
+                <span class="meta"><span class="url">{{ s.url | short_url }}</span> · <span class="every">every {{ s.interval_seconds | every }}</span></span>
                 {% if row.status == "down" and s.last_error %}<span class="error">{{ s.last_error }}</span>{% endif %}
               </div>
             </th>
@@ -465,10 +433,10 @@
               {%- else -%}–{%- endif -%}
             </td>
             <td class="actions">
-              {% if s.source == "ui" %}{% if not demo %}<button type="button" class="remove" title="Stop monitoring {{ s.name }}" aria-label="Stop monitoring {{ s.name }}" hidden>
+              {% if s.source == "ui" %}<button type="button" class="remove" title="Stop monitoring {{ s.name }}" aria-label="Stop monitoring {{ s.name }}" hidden>
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
                      stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
-              </button>{% endif %}
+              </button>
               {% else %}<span class="source" title="Listed in services.toml: remove it from the file">
                 <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
                      stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
@@ -476,6 +444,52 @@
               </span>{% endif %}
             </td>
           </tr>
+  {%- endmacro %}
+
+  <section aria-label="Services">
+    {% if rows %}
+    {% set shown = rows | length - hidden_ids | length %}
+    <div class="toolbar">
+      <form class="search" method="get" role="search">
+        <label class="search-box">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+               stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+          <span class="visually-hidden">Search services by name or URL</span>
+          <input id="search" type="search" name="q" value="{{ query }}" maxlength="200"
+                 placeholder="Search by name or URL" autocomplete="off">
+          <kbd id="search-key" title="Press / to search" hidden>/</kbd>
+        </label>
+        {% if window_hours != 24 %}<input type="hidden" name="window_hours" value="{{ window_hours }}">{% endif %}
+      </form>
+      {# The status filter needs the page script; the search also works without it. #}
+      <div id="status-filter" class="chips" role="group" aria-label="Filter by status" hidden>
+        <button type="button" class="chip" data-status="all" aria-pressed="true">All <span class="n">{{ rows | length }}</span></button>
+        <button type="button" class="chip" data-status="up" aria-pressed="false">Up <span class="n">{{ overview.up }}</span></button>
+        <button type="button" class="chip" data-status="down" aria-pressed="false">Down <span class="n">{{ overview.down }}</span></button>
+        <button type="button" class="chip" data-status="none" aria-pressed="false"{% if not overview.no_data %} hidden{% endif %}>No data <span class="n">{{ overview.no_data }}</span></button>
+      </div>
+      <span id="search-count" class="count" aria-live="polite">{% if query %}{{ shown }} of {{ rows | length }}{% endif %}</span>
+      <span class="order">Down first, then by name</span>
+    </div>
+
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th scope="col">Service</th>
+            <th scope="col">Status</th>
+            <th scope="col">Uptime · {{ window_label }}</th>
+            <th scope="col">Latency</th>
+            <th scope="col" class="num" title="Time to first byte: until the response headers arrived">TTFB</th>
+            <th scope="col" class="num" title="95th percentile of the successful checks in the window">p95</th>
+            <th scope="col" class="num">HTTP</th>
+            <th scope="col">Last check</th>
+            <th scope="col"><span class="visually-hidden">Actions</span></th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for row in rows %}
+          {{ service_row(row, row.service.id in hidden_ids) }}
           {% endfor %}
           <tr id="no-matches"{% if shown > 0 %} hidden{% endif %}>
             <td id="no-matches-text" colspan="9" class="empty">No services match “{{ query }}”.</td>
@@ -492,6 +506,7 @@
       <span><i style="background: var(--none-bar)"></i>No checks</span>
       <span class="end">Times in UTC</span>
     </div>
+    {% if demo %}<template id="new-row">{{ service_row(new_row) }}</template>{% endif %}
     {% else %}
     <div class="table-wrap">
       <p class="empty"><strong>No services yet</strong>Add one with the button above, or list them in services.toml.</p>
@@ -503,7 +518,7 @@
   (() => {
     const REFRESH_MS = 30000;
     const FOCUS_KEY = "service-monitor:search-focused";
-    // The static demo of GitHub Pages: no server to refresh from, add to or remove from.
+    // The static demo on GitHub Pages: no server to refresh from, add to or remove from.
     const DEMO = "demo" in document.body.dataset;
     const search = document.getElementById("search");
     const addToggle = document.getElementById("add-toggle");
@@ -548,6 +563,123 @@
       location.reload();
     }
     scheduleRefresh();
+
+    // --- The demo: services added and removed in this tab --------------------------------------
+
+    // GitHub Pages keeps nothing, so the tab's session storage keeps the changes, and every page
+    // of the demo applies them as it loads. A new tab starts from the sample data again.
+    const DEMO_KEY = "service-monitor:demo";
+    const DEMO_ADDED_KEY = "service-monitor:demo-added";  // the row to point out after adding
+    const serviceRows = () => [...document.querySelectorAll("tr[data-name]")];
+    let demoChanges = {added: [], removed: []};  // added: {id, name, url, interval}; removed: ids
+
+    if (DEMO) {
+      try {
+        demoChanges = JSON.parse(sessionStorage.getItem(DEMO_KEY)) ?? demoChanges;
+      } catch {}  // storage blocked: the sample data as built
+      for (const id of demoChanges.removed) document.querySelector(`tr[data-id="${id}"]`)?.remove();
+      for (const service of demoChanges.added) insertDemoRow(service);
+      if (demoChanges.added.length || demoChanges.removed.length) {
+        recount();
+        const reset = document.getElementById("demo-reset");
+        reset.querySelector("button").addEventListener("click", () => {
+          sessionStorage.removeItem(DEMO_KEY);
+          location.reload();
+        });
+        reset.hidden = false;
+      }
+      const added = sessionStorage.getItem(DEMO_ADDED_KEY);
+      if (added) {
+        sessionStorage.removeItem(DEMO_ADDED_KEY);
+        document.querySelector(`tr[data-id="${added}"]`)?.classList.add("added");
+      }
+    }
+
+    // What the API would refuse, then the service is kept for the page to show after a reload.
+    function addDemoService({name, url, interval, timeout}) {
+      if (!["http:", "https:"].includes(new URL(url).protocol)) {
+        throw new Error("Url: URL scheme should be 'http' or 'https'");
+      }
+      if (timeout >= interval) throw new Error("Timeout must be shorter than interval");
+      if (serviceRows().some((row) => row.dataset.name === name)) {
+        throw new Error(`A service named '${name}' is already monitored`);
+      }
+      const ids = [...serviceRows().map((row) => Number(row.dataset.id)), ...demoChanges.removed];
+      const id = Math.max(0, ...ids) + 1;
+      demoChanges.added.push({id, name, url: new URL(url).href, interval});
+      sessionStorage.setItem(DEMO_KEY, JSON.stringify(demoChanges));
+      sessionStorage.setItem(DEMO_ADDED_KEY, String(id));
+    }
+
+    function removeDemoService(id) {
+      const kept = demoChanges.added.filter((service) => service.id !== id);
+      if (kept.length === demoChanges.added.length) demoChanges.removed.push(id);
+      demoChanges.added = kept;
+      sessionStorage.setItem(DEMO_KEY, JSON.stringify(demoChanges));
+    }
+
+    // A copy of the template row, which has no checks, with the service's own details.
+    function insertDemoRow({id, name, url, interval}) {
+      const row = document.getElementById("new-row").content.firstElementChild.cloneNode(true);
+      Object.assign(row.dataset, {id, name, url});
+      row.querySelector(".name").textContent = name;
+      row.querySelector(".url").textContent = shortUrl(url);
+      row.querySelector(".every").textContent = `every ${duration(interval)}`;
+      const remove = row.querySelector("button.remove");
+      remove.title = `Stop monitoring ${name}`;
+      remove.setAttribute("aria-label", remove.title);
+      // Down first, then by name, as the server orders them; a new service is never down.
+      const next = serviceRows().find((other) => other.dataset.status !== "down"
+        && other.dataset.name.localeCompare(name) > 0) ?? document.getElementById("no-matches");
+      next.before(row);
+    }
+
+    // The tiles, the status chips and the title, from the rows now on the page, as the server
+    // counts them in view.overview().
+    function recount() {
+      const rows = serviceRows();
+      const withStatus = (status) => rows.filter((row) => row.dataset.status === status);
+      const up = withStatus("up").length;
+      const downNames = withStatus("down").map((row) => row.dataset.name);
+      const down = downNames.length;
+      const noData = withStatus("none").length;
+      const latencies = rows.filter((row) => row.dataset.latency)
+        .map((row) => Number(row.dataset.latency)).sort((a, b) => a - b);
+      const half = Math.floor(latencies.length / 2);
+      const median = latencies.length % 2 ? latencies[half]
+        : (latencies[half - 1] + latencies[half]) / 2;
+      const checks = rows.reduce((sum, row) => sum + Number(row.dataset.checks), 0);
+      const number = (value) => Math.round(value).toLocaleString("en-US");
+
+      // A tile as the template draws it: a value, a unit if any, and a note.
+      const tile = (id, value, unit, note) => {
+        const element = document.getElementById(id);
+        const small = Object.assign(document.createElement("small"), {textContent: unit});
+        element.querySelector(".tile-value").replaceChildren(value, ...(unit ? [small] : []));
+        if (note !== undefined) element.querySelector(".tile-note").textContent = note;
+        return element;
+      };
+      const allUp = rows.length > 0 && up === rows.length;
+      const upNote = noData ? `${noData} waiting for a first check`
+        : allUp ? "Every service answers as expected" : "Answering with the expected status";
+      tile("tile-up", String(up), ` / ${rows.length}`, upNote)
+        .querySelector(".tile-note").classList.toggle("up", !noData && allUp);
+      const downNote = down ? `${downNames[0]}${down > 1 ? ` and ${down - 1} more` : ""}`
+        : "No failing services";
+      const downTile = tile("tile-down", String(down), "", downNote);
+      downTile.querySelector(".tile-value").classList.toggle("down", down > 0);
+      downTile.querySelector(".tile-note").title = downNames.join(", ");
+      tile("tile-latency", latencies.length ? number(median) : "–", latencies.length ? " ms" : "");
+      const services = `${rows.length} service${rows.length === 1 ? "" : "s"}`;
+      tile("tile-checks", number(checks), "", `Across ${services}`);
+
+      const counts = {all: rows.length, up, down, none: noData};
+      for (const chip of document.querySelectorAll("#status-filter [data-status]")) {
+        chip.querySelector(".n").textContent = counts[chip.dataset.status];
+      }
+      document.querySelector('#status-filter [data-status="none"]').hidden = !noData;
+      document.title = `${down ? `(${down} down) ` : ""}Service Monitor`;
+    }
 
     // --- "31 s ago", with the exact time on hover ---------------------------------------------
 
@@ -669,61 +801,63 @@
 
     // --- Add a service -----------------------------------------------------------------------
 
-    if (addToggle) {  // not on the demo
-      const setAddFormOpen = (open) => {
-        addForm.hidden = !open;
-        addToggle.setAttribute("aria-expanded", String(open));
-        if (open) {
-          addForm.elements.namedItem("url").focus();
-        } else {
-          addForm.reset();
-          addError.hidden = true;
-          addToggle.focus();
-        }
-      };
-
-      addToggle.hidden = false;
-      addToggle.addEventListener("click", () => setAddFormOpen(addForm.hidden));
-      document.getElementById("add-cancel").addEventListener("click", () => setAddFormOpen(false));
-      addForm.addEventListener("keydown", (event) => {
-        if (event.key === "Escape") setAddFormOpen(false);
-      });
-
-      addForm.addEventListener("submit", async (event) => {
-        event.preventDefault();
-        const data = new FormData(addForm);
-        const url = data.get("url").trim();
-        const service = {
-          name: data.get("name").trim() || hostOf(url),
-          url,
-          method: data.get("method"),
-          expected_status: Number(data.get("expected_status")),
-          interval: Number(data.get("interval")),
-          timeout: Number(data.get("timeout")),
-        };
-        const submit = addForm.querySelector('button[type="submit"]');
-        submit.disabled = true;
-        submit.textContent = "Adding…";
+    const setAddFormOpen = (open) => {
+      addForm.hidden = !open;
+      addToggle.setAttribute("aria-expanded", String(open));
+      if (open) {
+        addForm.elements.namedItem("url").focus();
+      } else {
+        addForm.reset();
         addError.hidden = true;
-        try {
+        addToggle.focus();
+      }
+    };
+
+    addToggle.hidden = false;
+    addToggle.addEventListener("click", () => setAddFormOpen(addForm.hidden));
+    document.getElementById("add-cancel").addEventListener("click", () => setAddFormOpen(false));
+    addForm.addEventListener("keydown", (event) => {
+      if (event.key === "Escape") setAddFormOpen(false);
+    });
+
+    addForm.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const data = new FormData(addForm);
+      const url = data.get("url").trim();
+      const service = {
+        name: data.get("name").trim() || hostOf(url),
+        url,
+        method: data.get("method"),
+        expected_status: Number(data.get("expected_status")),
+        interval: Number(data.get("interval")),
+        timeout: Number(data.get("timeout")),
+      };
+      const submit = addForm.querySelector('button[type="submit"]');
+      submit.disabled = true;
+      submit.textContent = "Adding…";
+      addError.hidden = true;
+      try {
+        if (DEMO) {
+          addDemoService(service);
+        } else {
           const response = await sendJson("POST", "/api/services", service);
           if (!response.ok) throw new Error(await problem(response));
           const created = await response.json();
           await firstCheck(created.id, service.timeout);
-          // Show the whole list again, so the new service is not hidden by a filter.
-          addForm.hidden = true;
-          const page = new URL(location.href);
-          page.searchParams.delete("q");
-          page.searchParams.delete("status");
-          location.replace(page);
-        } catch (error) {
-          addError.textContent = error.message;
-          addError.hidden = false;
-          submit.disabled = false;
-          submit.textContent = "Add";
         }
-      });
-    }
+        // Show the whole list again, so the new service is not hidden by a filter.
+        addForm.hidden = true;
+        const page = new URL(location.href);
+        page.searchParams.delete("q");
+        page.searchParams.delete("status");
+        location.replace(page);
+      } catch (error) {
+        addError.textContent = error.message;
+        addError.hidden = false;
+        submit.disabled = false;
+        submit.textContent = "Add";
+      }
+    });
 
     // --- Remove a service --------------------------------------------------------------------
 
@@ -732,6 +866,10 @@
       button.hidden = false;
       button.addEventListener("click", async () => {
         if (!confirm(`Stop monitoring “${row.dataset.name}”? Its history is kept.`)) return;
+        if (DEMO) {
+          removeDemoService(Number(row.dataset.id));
+          return location.reload();
+        }
         button.disabled = true;
         try {
           const response = await sendJson("DELETE", `/api/services/${row.dataset.id}`);
@@ -786,6 +924,18 @@
         if (response.ok && (await response.json()).length > 0) return;
         await new Promise((resolve) => setTimeout(resolve, 300));
       }
+    }
+
+    // view.duration() and the short_url filter, for the rows of services added on the demo.
+    function duration(seconds) {
+      if (seconds >= 2 * 86400 && seconds % 86400 === 0) return `${seconds / 86400} d`;
+      if (seconds >= 3600 && seconds % 3600 === 0) return `${seconds / 3600} h`;
+      if (seconds < 60) return `${seconds} s`;
+      return `${Number((seconds / 60).toPrecision(6))} min`;  // as Python's :g
+    }
+
+    function shortUrl(url) {
+      return url.replace(/^.*?:\/\//, "").replace(/\/+$/, "");
     }
 
     function hostOf(url) {

@@ -248,6 +248,7 @@ def dashboard_context(
         "hidden_ids": hidden_ids,
         "static_url": "/static",
         "demo": None,  # demo.Demo on the static demo's pages
+        "new_row": None,  # on the demo: the row its page script copies for a service added there
     }
 
 

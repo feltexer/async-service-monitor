@@ -31,7 +31,8 @@ TIMEOUT_S = 5
 
 @dataclass(frozen=True)
 class Demo:
-    """Marks a page as the demo: no live refresh, no adding or removing, a note at the top."""
+    """Marks a page as the demo: no live refresh, a note at the top, and services added and
+    removed in the browser tab only, as there is no server to keep them."""
 
     repo_url: str
     built_at: str  # ISO 8601; the page script moves the "last check" times along from it
@@ -222,7 +223,15 @@ def render(window_hours: int, checks: dict[int, list[Check]], now: datetime, dem
     ]
     context["static_url"] = "static"  # relative: the site lives under /<repo>/ on GitHub Pages
     context["demo"] = demo
+    context["new_row"] = new_row(window, now)
     return TEMPLATES.get_template("dashboard.html").render(context)
+
+
+def new_row(window: timedelta, now: datetime) -> view.Row:
+    """The row of a service added on the demo, which nothing checks: the page script copies it
+    and fills in the id, the name, the URL and the interval."""
+    blank = Sample(0, "", "", 60, "ui", 0, 0, checked=False)
+    return view.rows([summary(blank, [], window, now)], {}, window, now)[0]
 
 
 def build(out: Path, repo_url: str, now: datetime | None = None) -> None:
