@@ -25,9 +25,3 @@ name = "Example domain"
 url = "https://example.com"
 interval = 120
 timeout = 10
-
-# Always answers 503, so the dashboard and the alerts have something to show.
-[[services]]
-name = "Always down (demo)"
-url = "https://httpbin.org/status/503"
-interval = 60

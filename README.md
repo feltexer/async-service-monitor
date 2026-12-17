@@ -90,7 +90,6 @@ SERVICE             STATUS  HTTP  TTFB    LATENCY  DETAIL
 GitHub API          UP      200   140 ms  141 ms
 Python.org          UP      200   129 ms  130 ms
 Example domain      UP      200   88 ms   89 ms
-Always down (demo)  DOWN    503   379 ms  380 ms   expected HTTP 200, got 503
 ```
 
 ## Configuration
