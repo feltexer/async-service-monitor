@@ -48,11 +48,16 @@ def main(argv: Sequence[str] | None = None) -> int:
         )
         return 0
 
+    path = args.services or settings.services_file
     try:
-        services = load_services(args.services or settings.services_file)
+        services = load_services(path)
     except CatalogError as exc:
         print(exc, file=sys.stderr)
         return 2
+    if not services:
+        # Services added from the dashboard live in the database, which `check` does not read.
+        print(f"No services in {path}.", file=sys.stderr)
+        return 0
     results = asyncio.run(run_checks(services))
     print(format_table(services, results))
     return 0 if all(result.ok for result in results) else 1
@@ -65,13 +70,14 @@ async def run_checks(services: Sequence[ServiceConfig]) -> list[CheckResult]:
 
 
 def format_table(services: Sequence[ServiceConfig], results: Sequence[CheckResult]) -> str:
-    rows = [("SERVICE", "STATUS", "HTTP", "LATENCY", "DETAIL")]
+    rows = [("SERVICE", "STATUS", "HTTP", "TTFB", "LATENCY", "DETAIL")]
     for service, result in zip(services, results, strict=True):
         rows.append(
             (
                 service.name,
                 "UP" if result.ok else "DOWN",
                 str(result.status_code) if result.status_code is not None else "-",
+                f"{result.ttfb_ms:.0f} ms" if result.ttfb_ms is not None else "-",
                 f"{result.latency_ms:.0f} ms",
                 result.error or "",
             )

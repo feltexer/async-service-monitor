@@ -3,105 +3,672 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta http-equiv="refresh" content="30">
-  <title>Service Monitor</title>
+  <meta name="color-scheme" content="dark">
+  <!-- With scripts on, the page script refreshes instead, without interrupting a search. -->
+  <noscript><meta http-equiv="refresh" content="30"></noscript>
+  <title>{% if overview.down %}({{ overview.down }} down) {% endif %}Service Monitor</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect width='24' height='24' rx='6' fill='%23111318'/%3E%3Cpath d='M20 12h-3l-2.5 6.5-5-13L7 12H4' fill='none' stroke='%237C8CFF' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+  <!-- Geist when the page can reach Google Fonts; the system fonts below otherwise. -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&display=swap">
   <style>
     :root {
-      --bg: #f5f6f8; --card: #fff; --text: #1d2330; --muted: #6b7280; --line: #e5e7eb;
-      --up: #15803d; --up-bg: #dcfce7; --down: #b91c1c; --down-bg: #fee2e2;
-      --none: #6b7280; --none-bg: #f3f4f6;
+      --bg: #0a0b0d; --surface: #111318; --sunken: #0e1014; --raised: #1b1f25; --hover: #14171c;
+      --line: #1f2329; --line-strong: #2a2f37; --text: #e6e8eb; --muted: #8a919c;
+      --accent: #7c8cff; --accent-hover: #96a3ff; --on-accent: #0a0b0d; --link: #b4bcff;
+      --up: #4ade80; --up-bg: rgb(74 222 128 / 10%); --up-bar: #2e9e5b;
+      --down: #ff8a80; --down-bg: rgb(255 107 94 / 14%); --down-bar: #ff6b5e;
+      --partial-bar: #d29922; --none: #a3aab5; --none-bg: #1b1f25; --none-bar: #2a2f37;
+      --radius: 14px;
+      --sans: "Geist", ui-sans-serif, system-ui, -apple-system, "Segoe UI Variable", "Segoe UI",
+              Roboto, sans-serif;
+      --mono: "Geist Mono", ui-monospace, "SF Mono", "Cascadia Mono", Consolas, monospace;
     }
     * { box-sizing: border-box; }
+    [hidden] { display: none !important; }
     body {
-      margin: 0; padding: 32px 16px; background: var(--bg); color: var(--text);
-      font: 14px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+      margin: 0; background: var(--bg); color: var(--text);
+      font: 14px/1.5 var(--sans); -webkit-font-smoothing: antialiased;
     }
-    main { max-width: 1100px; margin: 0 auto; }
-    header { display: flex; justify-content: space-between; align-items: baseline; gap: 16px; }
-    h1 { margin: 0 0 4px; font-size: 22px; }
-    .muted { color: var(--muted); }
-    .counts { display: flex; gap: 12px; margin: 20px 0; }
-    .count { background: var(--card); border: 1px solid var(--line); border-radius: 10px;
-             padding: 12px 16px; min-width: 120px; }
-    .count b { display: block; font-size: 22px; }
-    .table-wrap { background: var(--card); border: 1px solid var(--line); border-radius: 10px;
-                  overflow-x: auto; }
-    table { width: 100%; border-collapse: collapse; }
-    th, td { padding: 10px 14px; text-align: left; border-bottom: 1px solid var(--line);
-             white-space: nowrap; }
-    th { font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
-    tr:last-child td { border-bottom: 0; }
-    td.num { text-align: right; font-variant-numeric: tabular-nums; }
-    .url { font-size: 12px; color: var(--muted); }
-    .error { white-space: normal; color: var(--down); font-size: 12px; }
-    .pill { display: inline-block; padding: 2px 10px; border-radius: 999px; font-weight: 600;
-            font-size: 12px; }
+    main {
+      max-width: 1280px; margin: 0 auto; padding: 28px 32px 48px;
+      display: flex; flex-direction: column; gap: 24px;
+    }
+    a { color: var(--link); text-decoration: none; }
+    a:hover { color: #d6dbff; }
+    :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+    svg { flex: none; }
+    .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden;
+                       clip: rect(0 0 0 0); white-space: nowrap; }
+
+    /* Header */
+    header { display: flex; flex-wrap: wrap; align-items: center; gap: 16px; }
+    .brand { display: flex; align-items: center; gap: 12px; }
+    .logo { width: 36px; height: 36px; display: grid; place-items: center; color: var(--accent);
+            background: var(--hover); border: 1px solid #262b33; border-radius: 10px; }
+    h1 { margin: 0; font-size: 16px; font-weight: 600; letter-spacing: -0.01em; }
+    .subtitle { margin: 0; font-size: 12px; color: var(--muted); }
+    .header-actions { margin-left: auto; display: flex; flex-wrap: wrap; align-items: center;
+                      gap: 12px; }
+    .segmented { display: flex; padding: 3px; background: var(--surface);
+                 border: 1px solid var(--line); border-radius: 10px; }
+    .segmented a { height: 32px; padding: 0 12px; display: inline-flex; align-items: center;
+                   border-radius: 7px; color: var(--muted); }
+    .segmented a:hover { color: var(--text); }
+    .segmented a[aria-current] { background: #22262e; color: var(--text); font-weight: 500; }
+    .docs { padding: 0 8px; font-size: 13px; }
+
+    button { font: inherit; color: inherit; cursor: pointer; }
+    button:disabled { opacity: .6; cursor: default; }
+    .btn { height: 40px; padding: 0 16px; display: inline-flex; align-items: center; gap: 6px;
+           background: var(--raised); border: 1px solid var(--line-strong); border-radius: 10px;
+           font-weight: 500; }
+    .btn:hover:not(:disabled) { background: #22262e; }
+    .btn.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent);
+                   font-weight: 600; }
+    .btn.primary:hover:not(:disabled) { background: var(--accent-hover); }
+
+    /* Summary tiles */
+    .summary { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+               gap: 12px; }
+    .tile { min-width: 0; padding: 16px 20px; display: flex; flex-direction: column; gap: 4px;
+            background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); }
+    .tile-label { font-size: 12px; color: var(--muted); }
+    .tile-value { font-size: 30px; font-weight: 600; line-height: 1.35; letter-spacing: -0.03em;
+                  font-variant-numeric: tabular-nums; }
+    .tile-value small { font-size: 16px; font-weight: 400; letter-spacing: 0; color: var(--muted); }
+    .tile-value.down { color: var(--down); }
+    .tile-note { font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden;
+                 text-overflow: ellipsis; }
+    .tile-note.up { color: var(--up); }
+
+    /* Add a service */
+    .panel { padding: 20px; background: var(--surface); border: 1px solid var(--line);
+             border-radius: var(--radius); }
+    .panel h2 { margin: 0 0 14px; font-size: 14px; font-weight: 600; }
+    .fields { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px; }
+    .fields label { display: flex; flex-direction: column; gap: 6px; font-size: 12px;
+                    color: var(--muted); }
+    .fields label.grow { flex: 1 1 280px; }
+    .fields input[type="number"] { width: 120px; }
+    input, select { height: 40px; padding: 0 12px; font: inherit; color: var(--text);
+                    background: var(--sunken); border: 1px solid var(--line-strong);
+                    border-radius: 8px; }
+    input::placeholder { color: var(--muted); }
+    input:focus-visible, select:focus-visible { outline: 2px solid var(--accent); outline-offset: -1px; }
+    .panel details { margin-top: 14px; }
+    .panel summary { width: fit-content; cursor: pointer; font-size: 13px; color: var(--muted); }
+    .panel details .fields { margin-top: 12px; }
+    .form-error { margin: 12px 0 0; font-size: 13px; color: var(--down); }
+
+    /* Toolbar */
+    .toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-bottom: 12px; }
+    .search { flex: 0 1 340px; }
+    .search-box { height: 40px; padding: 0 12px; display: flex; align-items: center; gap: 8px;
+                  color: var(--muted); background: var(--surface); border: 1px solid var(--line);
+                  border-radius: 10px; }
+    .search-box:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
+    .search-box input { flex: 1; min-width: 0; height: auto; padding: 0; background: transparent;
+                        border: 0; outline: none; }
+    kbd { padding: 1px 6px; font: 11px var(--mono); color: var(--muted);
+          border: 1px solid var(--line-strong); border-radius: 5px; }
+    .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+    .chip { height: 32px; padding: 0 12px; color: var(--muted); background: transparent;
+            border: 1px solid var(--line); border-radius: 999px; }
+    .chip:hover { color: var(--text); }
+    .chip[aria-pressed="true"] { color: var(--text); background: var(--raised);
+                                 border-color: var(--line-strong); }
+    .chip .n { margin-left: 2px; color: var(--muted); font-variant-numeric: tabular-nums; }
+    .count { font-size: 12px; color: var(--muted); }
+    .order { margin-left: auto; font-size: 12px; color: var(--muted); }
+
+    /* Services table */
+    .table-wrap { overflow-x: auto; background: var(--surface); border: 1px solid var(--line);
+                  border-radius: var(--radius); }
+    table { width: 100%; min-width: 1120px; border-collapse: separate; border-spacing: 0; }
+    th, td { padding: 12px; text-align: left; white-space: nowrap; vertical-align: middle;
+             font-weight: 400; }
+    thead th { font-size: 11px; font-weight: 500; letter-spacing: .06em; text-transform: uppercase;
+               color: var(--muted); background: var(--sunken); }
+    /* A line above each row, none below the last: hiding rows by a filter leaves no stray line. */
+    tbody > tr > * { border-top: 1px solid #1c2027; }
+    tbody > tr:hover > * { background: var(--hover); }
+    .num { text-align: right; font-variant-numeric: tabular-nums; }
+    .service { display: flex; flex-direction: column; gap: 2px; }
+    .service .name { font-weight: 500; }
+    .service .meta { font-size: 12px; color: var(--muted); }
+    .service .url { font-family: var(--mono); }
+    .service .error { max-width: 360px; white-space: normal; font: 12px var(--mono);
+                      color: var(--down); }
+    .pill { display: inline-flex; padding: 2px 10px; font-size: 12px; font-weight: 500;
+            border-radius: 999px; }
     .pill.up { color: var(--up); background: var(--up-bg); }
     .pill.down { color: var(--down); background: var(--down-bg); }
     .pill.none { color: var(--none); background: var(--none-bg); }
-    .empty { padding: 32px; text-align: center; }
+    .uptime, .latency { display: flex; align-items: center; gap: 12px; }
+    .bars { width: 144px; display: flex; gap: 2px; }
+    .bars span { flex: 1; height: 20px; border-radius: 2px; background: var(--none-bar); }
+    .bars .up { background: var(--up-bar); }
+    .bars .partial { background: var(--partial-bar); }
+    .bars .down { background: var(--down-bar); }
+    .bars span:hover { filter: brightness(1.3); }
+    .down .pct, .http.down { color: var(--down); }
+    .spark { width: 96px; height: 28px; flex: none; }
+    .spark path { fill: none; stroke: var(--accent); stroke-width: 1.5; stroke-linejoin: round;
+                  stroke-linecap: round; }
+    .spark.down path { stroke: var(--down-bar); }
+    .dim { color: var(--muted); }
+    td.actions { width: 1%; text-align: right; }
+    button.remove { width: 32px; height: 32px; display: inline-grid; place-items: center;
+                    color: var(--muted); background: transparent; border: 0; border-radius: 8px; }
+    button.remove:hover:not(:disabled) { color: var(--down); background: var(--down-bg); }
+    .source { width: 32px; height: 32px; display: inline-grid; place-items: center;
+              color: var(--muted); cursor: help; }
+    .empty { padding: 48px 24px; text-align: center; white-space: normal; color: var(--muted); }
+    .empty strong { display: block; margin-bottom: 4px; font-weight: 500; color: var(--text); }
+
+    .legend { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 20px; margin-top: 12px;
+              font-size: 12px; color: var(--muted); }
+    .legend i { display: inline-block; width: 10px; height: 10px; margin-right: 6px;
+                vertical-align: -1px; border-radius: 2px; }
+    .legend .end { margin-left: auto; }
+
+    @media (prefers-reduced-motion: no-preference) {
+      .btn, .chip, .segmented a, button.remove, tbody > tr > * {
+        transition: background-color .12s, color .12s;
+      }
+    }
+    @media (max-width: 640px) {
+      main { padding: 20px 16px 32px; }
+      .header-actions { margin-left: 0; }
+      .summary { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+      .tile { padding: 14px 16px; }
+      .tile-value { font-size: 24px; }
+      .order, .legend .end { display: none; }
+    }
   </style>
 </head>
 <body>
 <main>
-  {% set up = services | selectattr("last_ok", "true") | list | length %}
-  {% set down = services | selectattr("last_ok", "false") | list | length %}
   <header>
-    <div>
-      <h1>Service Monitor</h1>
-      <div class="muted">Statistics for the last {{ window_hours }} h · refreshes every 30 s</div>
+    <div class="brand">
+      <span class="logo">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+             stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg>
+      </span>
+      <div>
+        <h1>Service Monitor</h1>
+        <p class="subtitle">Statistics for the last {{ window_label }} · refreshes every 30 s</p>
+      </div>
     </div>
-    <a class="muted" href="/docs">API docs</a>
+    <div class="header-actions">
+      <nav class="segmented" aria-label="Statistics window">
+        {% for link in window_links %}
+        <a href="{{ link.href }}" data-window{% if link.current %} aria-current="page"{% endif %}>{{ link.label }}</a>
+        {% endfor %}
+      </nav>
+      <a class="docs" href="/docs">API docs</a>
+      {# Adding and removing need the page script, so their buttons appear only with it. #}
+      <button id="add-toggle" type="button" class="btn primary" aria-expanded="false"
+              aria-controls="add-form" hidden>
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25"
+             stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Add service
+      </button>
+    </div>
   </header>
 
-  <section class="counts">
-    <div class="count"><b>{{ services | length }}</b><span class="muted">services</span></div>
-    <div class="count"><b style="color: var(--up)">{{ up }}</b><span class="muted">up</span></div>
-    <div class="count"><b style="color: var(--down)">{{ down }}</b><span class="muted">down</span></div>
+  <form id="add-form" class="panel" aria-labelledby="add-title" hidden>
+    <h2 id="add-title">Add a service</h2>
+    <div class="fields">
+      <label class="grow">URL
+        <input name="url" type="url" required maxlength="2000" placeholder="https://example.org/health">
+      </label>
+      <label>Name
+        <input name="name" maxlength="100" placeholder="the URL's host">
+      </label>
+      <label>Check every, s
+        <input name="interval" type="number" required min="5" max="86400" value="60">
+      </label>
+      <button type="submit" class="btn primary">Add</button>
+      <button type="button" id="add-cancel" class="btn">Cancel</button>
+    </div>
+    <details>
+      <summary>More options</summary>
+      <div class="fields">
+        <label>Method
+          <select name="method"><option>GET</option><option>HEAD</option></select>
+        </label>
+        <label>Expected status
+          <input name="expected_status" type="number" required min="100" max="599" value="200">
+        </label>
+        <label>Timeout, s
+          <input name="timeout" type="number" required min="0.1" max="60" step="0.1" value="5">
+        </label>
+      </div>
+    </details>
+    <p id="add-error" class="form-error" role="alert" hidden></p>
+  </form>
+
+  <section class="summary" aria-label="Summary">
+    <div class="tile">
+      <span class="tile-label">Up</span>
+      <span class="tile-value">{{ overview.up }}<small> / {{ rows | length }}</small></span>
+      {% if overview.no_data %}
+      <span class="tile-note">{{ overview.no_data }} waiting for a first check</span>
+      {% elif rows and overview.up == rows | length %}
+      <span class="tile-note up">Every service answers as expected</span>
+      {% else %}
+      <span class="tile-note">Answering with the expected status</span>
+      {% endif %}
+    </div>
+    <div class="tile">
+      <span class="tile-label">Down</span>
+      <span class="tile-value{% if overview.down %} down{% endif %}">{{ overview.down }}</span>
+      {% if overview.down_names %}
+      <span class="tile-note" title="{{ overview.down_names | join(', ') }}">
+        {{- overview.down_names[0] }}{% if overview.down > 1 %} and {{ overview.down - 1 }} more{% endif -%}
+      </span>
+      {% else %}
+      <span class="tile-note">No failing services</span>
+      {% endif %}
+    </div>
+    <div class="tile">
+      <span class="tile-label">Median latency</span>
+      <span class="tile-value">
+        {%- if overview.median_latency_ms is not none -%}
+        {{ "{:,.0f}".format(overview.median_latency_ms) }}<small> ms</small>
+        {%- else -%}–{%- endif -%}
+      </span>
+      <span class="tile-note">Latest check of the services that are up</span>
+    </div>
+    <div class="tile">
+      <span class="tile-label">Checks · {{ window_label }}</span>
+      <span class="tile-value">{{ "{:,}".format(overview.checks) }}</span>
+      <span class="tile-note">Across {{ rows | length }} service{{ "" if rows | length == 1 else "s" }}</span>
+    </div>
   </section>
 
-  <div class="table-wrap">
-    {% if services %}
-    <table>
-      <thead>
-        <tr>
-          <th>Service</th>
-          <th>Status</th>
-          <th class="num">HTTP</th>
-          <th class="num">Latency</th>
-          <th class="num">Uptime</th>
-          <th class="num">p95</th>
-          <th class="num">Checks</th>
-          <th>Last check (UTC)</th>
-        </tr>
-      </thead>
-      <tbody>
-        {% for s in services %}
-        <tr>
-          <td>
-            <div>{{ s.name }}</div>
-            <div class="url">{{ s.url }}</div>
-            {% if s.last_ok is false and s.last_error %}<div class="error">{{ s.last_error }}</div>{% endif %}
-          </td>
-          <td>
-            {% if s.last_ok is none %}<span class="pill none">No data yet</span>
-            {% elif s.last_ok %}<span class="pill up">Up</span>
-            {% else %}<span class="pill down">Down</span>{% endif %}
-          </td>
-          <td class="num">{{ s.last_status_code if s.last_status_code is not none else "–" }}</td>
-          <td class="num">{{ "%.0f ms" | format(s.last_latency_ms) if s.last_latency_ms is not none else "–" }}</td>
-          <td class="num">{{ "%.2f %%" | format(s.uptime_pct) if s.uptime_pct is not none else "–" }}</td>
-          <td class="num">{{ "%.0f ms" | format(s.p95_latency_ms) if s.p95_latency_ms is not none else "–" }}</td>
-          <td class="num">{{ s.checks }}</td>
-          <td>{{ s.last_checked_at.strftime("%Y-%m-%d %H:%M:%S") if s.last_checked_at else "–" }}</td>
-        </tr>
-        {% endfor %}
-      </tbody>
-    </table>
+  <section aria-label="Services">
+    {% if rows %}
+    {% set shown = rows | length - hidden_ids | length %}
+    <div class="toolbar">
+      <form class="search" method="get" role="search">
+        <label class="search-box">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+               stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+          <span class="visually-hidden">Search services by name or URL</span>
+          <input id="search" type="search" name="q" value="{{ query }}" maxlength="200"
+                 placeholder="Search by name or URL" autocomplete="off">
+          <kbd id="search-key" title="Press / to search" hidden>/</kbd>
+        </label>
+        {% if window_hours != 24 %}<input type="hidden" name="window_hours" value="{{ window_hours }}">{% endif %}
+      </form>
+      {# The status filter needs the page script; the search also works without it. #}
+      <div id="status-filter" class="chips" role="group" aria-label="Filter by status" hidden>
+        <button type="button" class="chip" data-status="all" aria-pressed="true">All <span class="n">{{ rows | length }}</span></button>
+        <button type="button" class="chip" data-status="up" aria-pressed="false">Up <span class="n">{{ overview.up }}</span></button>
+        <button type="button" class="chip" data-status="down" aria-pressed="false">Down <span class="n">{{ overview.down }}</span></button>
+        {% if overview.no_data %}
+        <button type="button" class="chip" data-status="none" aria-pressed="false">No data <span class="n">{{ overview.no_data }}</span></button>
+        {% endif %}
+      </div>
+      <span id="search-count" class="count" aria-live="polite">{% if query %}{{ shown }} of {{ rows | length }}{% endif %}</span>
+      <span class="order">Down first, then by name</span>
+    </div>
+
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th scope="col">Service</th>
+            <th scope="col">Status</th>
+            <th scope="col">Uptime · {{ window_label }}</th>
+            <th scope="col">Latency</th>
+            <th scope="col" class="num" title="Time to first byte: until the response headers arrived">TTFB</th>
+            <th scope="col" class="num" title="95th percentile of the successful checks in the window">p95</th>
+            <th scope="col" class="num">HTTP</th>
+            <th scope="col">Last check</th>
+            <th scope="col"><span class="visually-hidden">Actions</span></th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for row in rows %}
+          {% set s = row.service %}
+          <tr class="{{ row.status }}" data-id="{{ s.id }}" data-name="{{ s.name }}" data-url="{{ s.url }}"
+              data-status="{{ row.status }}"{% if s.id in hidden_ids %} hidden{% endif %}>
+            <th scope="row">
+              <div class="service">
+                <span class="name">{{ s.name }}</span>
+                <span class="meta"><span class="url">{{ s.url | short_url }}</span> · every {{ s.interval_seconds | every }}</span>
+                {% if row.status == "down" and s.last_error %}<span class="error">{{ s.last_error }}</span>{% endif %}
+              </div>
+            </th>
+            <td><span class="pill {{ row.status }}">{{ row.status_label }}</span></td>
+            <td>
+              <div class="uptime" title="{% if s.checks %}{{ s.uptime_pct | pct }} of {{ "{:,}".format(s.checks) }} checks succeeded{% else %}No checks{% endif %} in the last {{ window_label }}">
+                <span class="bars" aria-hidden="true">
+                  {%- for bar in row.bars %}<span class="{{ bar.state }}" title="{{ bar.title }}"></span>{% endfor -%}
+                </span>
+                <span class="pct{% if s.uptime_pct is none %} dim{% endif %}">{{ s.uptime_pct | pct }}</span>
+              </div>
+            </td>
+            <td>
+              <div class="latency">
+                {% if row.sparkline %}
+                <svg class="spark {{ row.status }}" viewBox="0 0 96 28" aria-hidden="true"><path d="{{ row.sparkline }}"/></svg>
+                {% else %}
+                <span class="spark"></span>
+                {% endif %}
+                <span class="num{% if s.last_latency_ms is none %} dim{% endif %}">{{ s.last_latency_ms | ms }}</span>
+              </div>
+            </td>
+            <td class="num{% if s.last_ttfb_ms is none %} dim{% endif %}">{{ s.last_ttfb_ms | ms }}</td>
+            <td class="num{% if s.p95_latency_ms is none %} dim{% endif %}">{{ s.p95_latency_ms | ms }}</td>
+            <td class="num http{% if row.status == 'down' %} down{% elif s.last_status_code is none %} dim{% endif %}">
+              {{- s.last_status_code if s.last_status_code is not none else "–" -}}
+            </td>
+            <td class="dim">
+              {%- if s.last_checked_at -%}
+              <time datetime="{{ s.last_checked_at.isoformat(timespec='seconds') }}" data-ago>{{ s.last_checked_at.strftime("%Y-%m-%d %H:%M:%S") }}</time>
+              {%- else -%}–{%- endif -%}
+            </td>
+            <td class="actions">
+              {% if s.source == "ui" %}<button type="button" class="remove" title="Stop monitoring {{ s.name }}" aria-label="Stop monitoring {{ s.name }}" hidden>
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                     stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
+              </button>
+              {% else %}<span class="source" title="Listed in services.toml: remove it from the file">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                     stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
+                <span class="visually-hidden">Listed in services.toml</span>
+              </span>{% endif %}
+            </td>
+          </tr>
+          {% endfor %}
+          <tr id="no-matches"{% if shown > 0 %} hidden{% endif %}>
+            <td id="no-matches-text" colspan="9" class="empty">No services match “{{ query }}”.</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="legend">
+      <span>Each bar is {{ bucket_label }}</span>
+      <span><i style="background: var(--up-bar)"></i>All checks up</span>
+      <span><i style="background: var(--partial-bar)"></i>Some failed</span>
+      <span><i style="background: var(--down-bar)"></i>All failed</span>
+      <span><i style="background: var(--none-bar)"></i>No checks</span>
+      <span class="end">Times in UTC</span>
+    </div>
     {% else %}
-    <div class="empty muted">No services configured.</div>
+    <div class="table-wrap">
+      <p class="empty"><strong>No services yet</strong>Add one with the button above, or list them in services.toml.</p>
+    </div>
     {% endif %}
-  </div>
+  </section>
 </main>
+<script>
+  (() => {
+    const REFRESH_MS = 30000;
+    const FOCUS_KEY = "service-monitor:search-focused";
+    const search = document.getElementById("search");
+    const addToggle = document.getElementById("add-toggle");
+    const addForm = document.getElementById("add-form");
+    const addError = document.getElementById("add-error");
+
+    // --- Refresh every 30 s, without getting in the way -----------------------------------------
+
+    let timer;
+    function scheduleRefresh() {
+      clearTimeout(timer);
+      timer = setTimeout(refresh, REFRESH_MS);
+    }
+    function refresh() {
+      if (!addForm.hidden) return scheduleRefresh();  // a reload would lose a half-filled form
+      // The filters are in the URL already; keep the cursor in the box if the user was in it.
+      sessionStorage.setItem(FOCUS_KEY, search && document.activeElement === search ? "1" : "");
+      location.reload();
+    }
+    scheduleRefresh();
+
+    // --- "31 s ago", with the exact time on hover ---------------------------------------------
+
+    const times = [...document.querySelectorAll("time[data-ago]")];
+    for (const time of times) time.title = `${time.textContent} UTC`;
+    const ago = (iso) => {
+      const seconds = Math.max(0, Math.round((Date.now() - Date.parse(iso)) / 1000));
+      if (seconds < 60) return `${seconds} s ago`;
+      const minutes = Math.floor(seconds / 60);
+      if (minutes < 60) return `${minutes} min ago`;
+      const hours = Math.floor(minutes / 60);
+      return hours < 24 ? `${hours} h ago` : `${Math.floor(hours / 24)} d ago`;
+    };
+    const updateTimes = () => {
+      for (const time of times) time.textContent = ago(time.dateTime);
+    };
+    updateTimes();
+    setInterval(updateTimes, 5000);
+
+    // --- Search and status filter ------------------------------------------------------------
+
+    if (search) {
+      const rows = [...document.querySelectorAll("tr[data-name]")];
+      const count = document.getElementById("search-count");
+      const noMatches = document.getElementById("no-matches");
+      const noMatchesText = document.getElementById("no-matches-text");
+      const statusFilter = document.getElementById("status-filter");
+      const chips = [...statusFilter.querySelectorAll("button[data-status]")];
+      const windowLinks = [...document.querySelectorAll("a[data-window]")];
+      const STATUS_NAMES = {up: "Up", down: "Down", none: "No data"};
+      const NONE_WITH_STATUS = {
+        up: "No service is up.",
+        down: "No service is down.",
+        none: "Every service has been checked.",
+      };
+
+      let status = new URLSearchParams(location.search).get("status");
+      if (!Object.hasOwn(STATUS_NAMES, status ?? "")) status = "all";
+
+      // The search and the status go in the address, so a refresh or a shared link shows the same
+      // rows, and in the window links, so switching the window keeps them.
+      const withFilters = (href, query) => {
+        const url = new URL(href);
+        if (query) url.searchParams.set("q", query); else url.searchParams.delete("q");
+        if (status !== "all") url.searchParams.set("status", status);
+        else url.searchParams.delete("status");
+        return url;
+      };
+
+      const applyFilters = () => {
+        const query = search.value.trim();
+        const needle = query.toLowerCase();
+        let shown = 0;
+        for (const row of rows) {
+          const match = (row.dataset.name.toLowerCase().includes(needle)
+            || row.dataset.url.toLowerCase().includes(needle))
+            && (status === "all" || row.dataset.status === status);
+          row.hidden = !match;
+          if (match) shown += 1;
+        }
+        count.textContent = query || status !== "all" ? `${shown} of ${rows.length}` : "";
+        noMatches.hidden = shown > 0;
+        if (status === "all") noMatchesText.textContent = `No services match “${query}”.`;
+        else if (query) {
+          noMatchesText.textContent = `No services match “${query}” with the status ${STATUS_NAMES[status]}.`;
+        } else noMatchesText.textContent = NONE_WITH_STATUS[status];
+        for (const chip of chips) {
+          chip.setAttribute("aria-pressed", String(chip.dataset.status === status));
+        }
+        history.replaceState(null, "", withFilters(location.href, query));
+        for (const link of windowLinks) link.href = withFilters(link.href, query);
+      };
+
+      search.addEventListener("input", () => {
+        applyFilters();
+        scheduleRefresh();  // do not reload the page under someone who is typing
+      });
+      search.addEventListener("keydown", (event) => {
+        if (event.key === "Escape" && search.value) {
+          search.value = "";
+          applyFilters();
+        }
+      });
+      search.form.addEventListener("submit", (event) => event.preventDefault());
+
+      statusFilter.hidden = false;
+      for (const chip of chips) {
+        chip.addEventListener("click", () => {
+          status = chip.dataset.status;
+          applyFilters();
+        });
+      }
+      applyFilters();
+
+      // "/" jumps to the search, as on many sites, unless the user is typing somewhere.
+      document.getElementById("search-key").hidden = false;
+      document.addEventListener("keydown", (event) => {
+        if (event.key !== "/" || event.ctrlKey || event.metaKey || event.altKey) return;
+        if (event.target.closest("input, textarea, select, [contenteditable]")) return;
+        event.preventDefault();
+        search.focus();
+        search.select();
+      });
+
+      if (sessionStorage.getItem(FOCUS_KEY)) {
+        sessionStorage.removeItem(FOCUS_KEY);
+        search.focus();
+        search.setSelectionRange(search.value.length, search.value.length);
+      }
+    }
+
+    // --- Add a service -----------------------------------------------------------------------
+
+    const setAddFormOpen = (open) => {
+      addForm.hidden = !open;
+      addToggle.setAttribute("aria-expanded", String(open));
+      if (open) {
+        addForm.elements.namedItem("url").focus();
+      } else {
+        addForm.reset();
+        addError.hidden = true;
+        addToggle.focus();
+      }
+    };
+
+    addToggle.hidden = false;
+    addToggle.addEventListener("click", () => setAddFormOpen(addForm.hidden));
+    document.getElementById("add-cancel").addEventListener("click", () => setAddFormOpen(false));
+    addForm.addEventListener("keydown", (event) => {
+      if (event.key === "Escape") setAddFormOpen(false);
+    });
+
+    addForm.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const data = new FormData(addForm);
+      const url = data.get("url").trim();
+      const service = {
+        name: data.get("name").trim() || hostOf(url),
+        url,
+        method: data.get("method"),
+        expected_status: Number(data.get("expected_status")),
+        interval: Number(data.get("interval")),
+        timeout: Number(data.get("timeout")),
+      };
+      const submit = addForm.querySelector('button[type="submit"]');
+      submit.disabled = true;
+      submit.textContent = "Adding…";
+      addError.hidden = true;
+      try {
+        const response = await sendJson("POST", "/api/services", service);
+        if (!response.ok) throw new Error(await problem(response));
+        const created = await response.json();
+        await firstCheck(created.id, service.timeout);
+        // Show the whole list again, so the new service is not hidden by a filter.
+        addForm.hidden = true;
+        const page = new URL(location.href);
+        page.searchParams.delete("q");
+        page.searchParams.delete("status");
+        location.replace(page);
+      } catch (error) {
+        addError.textContent = error.message;
+        addError.hidden = false;
+        submit.disabled = false;
+        submit.textContent = "Add";
+      }
+    });
+
+    // --- Remove a service --------------------------------------------------------------------
+
+    for (const button of document.querySelectorAll("button.remove")) {
+      const row = button.closest("tr");
+      button.hidden = false;
+      button.addEventListener("click", async () => {
+        if (!confirm(`Stop monitoring “${row.dataset.name}”? Its history is kept.`)) return;
+        button.disabled = true;
+        try {
+          const response = await sendJson("DELETE", `/api/services/${row.dataset.id}`);
+          // 404: someone removed it already, which is what was asked.
+          if (!response.ok && response.status !== 404) throw new Error(await problem(response));
+          location.reload();
+        } catch (error) {
+          button.disabled = false;
+          alert(error.message);
+        }
+      });
+    }
+
+    // --- Helpers -----------------------------------------------------------------------------
+
+    async function sendJson(method, path, body) {
+      try {
+        return await fetch(path, {
+          method,
+          headers: body === undefined ? {} : {"Content-Type": "application/json"},
+          body: body === undefined ? undefined : JSON.stringify(body),
+        });
+      } catch {
+        throw new Error("Could not reach the monitor. Is it running?");
+      }
+    }
+
+    // FastAPI errors: {"detail": "text"}, or for invalid input {"detail": [{loc, msg}, ...]}.
+    async function problem(response) {
+      try {
+        const {detail} = await response.json();
+        const capitalized = (text) => text.charAt(0).toUpperCase() + text.slice(1);
+        if (typeof detail === "string") return capitalized(detail);
+        if (Array.isArray(detail)) {
+          return detail.map(({loc, msg}) => {
+            const field = loc.filter((part) => part !== "body").join(".");
+            const text = msg.replace(/^Value error, /, "");
+            return capitalized(field ? `${field}: ${text}` : text);
+          }).join("; ");
+        }
+      } catch {
+        // not JSON: fall through to the status line
+      }
+      return `The monitor answered ${response.status} ${response.statusText}.`;
+    }
+
+    // Wait for the first check, so the new row shows a result rather than "No data yet".
+    async function firstCheck(id, timeoutSeconds) {
+      const deadline = Date.now() + (timeoutSeconds + 2) * 1000;
+      while (Date.now() < deadline) {
+        const response = await fetch(`/api/services/${id}/checks?limit=1`);
+        if (response.ok && (await response.json()).length > 0) return;
+        await new Promise((resolve) => setTimeout(resolve, 300));
+      }
+    }
+
+    function hostOf(url) {
+      try {
+        return new URL(url).hostname;
+      } catch {
+        return "";
+      }
+    }
+  })();
+</script>
 </body>
 </html>

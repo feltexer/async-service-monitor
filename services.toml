@@ -1,4 +1,6 @@
 # Services to monitor. Each [[services]] block is one HTTP check.
+# Services can also be added and removed on the dashboard; this file may then be empty.
+# The ones listed here are removed here, not on the dashboard.
 #
 #   name             unique; it identifies the service in the database
 #   url              http:// or https://
@@ -10,7 +12,8 @@
 [[services]]
 name = "GitHub API"
 url = "https://api.github.com"
-interval = 30
+# Without a token GitHub allows 60 requests an hour per address, then answers 403.
+interval = 300
 
 [[services]]
 name = "Python.org"
@@ -22,9 +25,3 @@ name = "Example domain"
 url = "https://example.com"
 interval = 120
 timeout = 10
-
-# Always answers 503, so the dashboard and the alerts have something to show.
-[[services]]
-name = "Always down (demo)"
-url = "https://httpbin.org/status/503"
-interval = 60

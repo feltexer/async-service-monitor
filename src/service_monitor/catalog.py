@@ -47,7 +47,8 @@ class ServiceConfig(BaseModel):
 class _ServicesFile(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    services: list[ServiceConfig] = Field(min_length=1)
+    # May be empty: services can also be added from the dashboard.
+    services: list[ServiceConfig] = Field(default_factory=list)
 
     @field_validator("services")
     @classmethod

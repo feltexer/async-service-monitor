@@ -15,14 +15,22 @@ Jinja2 · Docker Compose · pytest · GitHub Actions
   service never delays the others. A semaphore caps the number of requests in flight.
 - **Real HTTP checks.** One shared `httpx.AsyncClient` with keep-alive. Timeouts, DNS and
   connection errors, and unexpected status codes all become a failed check with a readable reason.
+- **Two timings per check.** Time to first byte (until the response headers arrive) and latency
+  (until the whole body is downloaded). The timeout is one deadline for the whole check, so a
+  server that trickles its response cannot pass for healthy.
 - **Validated configuration.** Services live in a TOML file validated by Pydantic: only
   `http(s)` URLs, sane intervals, a timeout shorter than the interval, unique names, no unknown
   keys. Database credentials come from the environment, never from the code.
 - **History in PostgreSQL.** An asyncpg connection pool, parameterised SQL, upserts, a composite
-  index for the time-range queries, and `LATERAL` joins with `percentile_cont` for the statistics.
+  index for the time-range queries, and `LATERAL` joins with `percentile_cont` and `width_bucket`
+  for the statistics.
 - **Alerts on state changes.** Up → down and down → up are logged and, optionally, posted to a
   Slack-compatible webhook. A broken webhook or a database outage never stops the monitoring.
-- **API and dashboard.** FastAPI with OpenAPI docs at `/docs`, plus a server-rendered dashboard.
+- **API and dashboard.** FastAPI with OpenAPI docs at `/docs`, plus a server-rendered dashboard:
+  uptime bars and a latency sparkline per service over the last hour, day or week, the services
+  that are down listed first, and a search and status filter that work as you type.
+- **Manage services from the page.** Add a service or remove it on the dashboard (or through
+  the API); it is checked at once, with no restart, and kept in PostgreSQL across restarts.
 - **One container.** The scheduler runs inside the FastAPI lifespan and shuts down cleanly.
 
 ## Architecture
@@ -52,6 +60,7 @@ flowchart LR
 | [`notifier.py`](src/service_monitor/notifier.py) | Log and webhook alerts |
 | [`repository.py`](src/service_monitor/repository.py) + [`schema.sql`](src/service_monitor/schema.sql) | All SQL: schema, upserts, statistics |
 | [`api.py`](src/service_monitor/api.py) | FastAPI app, lifespan, routes, dashboard |
+| [`view.py`](src/service_monitor/view.py) | What the dashboard shows: uptime bars, sparklines, summary |
 | [`cli.py`](src/service_monitor/cli.py) | `serve` and `check` commands |
 
 ## Quick start (Docker)
@@ -80,16 +89,23 @@ service-monitor serve
 ```
 
 ```text
-SERVICE             STATUS  HTTP  LATENCY  DETAIL
-GitHub API          UP      200   212 ms
-Python.org          UP      200   95 ms
-Example domain      UP      200   140 ms
-Always down (demo)  DOWN    503   610 ms   expected HTTP 200, got 503
+SERVICE             STATUS  HTTP  TTFB    LATENCY  DETAIL
+GitHub API          UP      200   140 ms  141 ms
+Python.org          UP      200   129 ms  130 ms
+Example domain      UP      200   88 ms   89 ms
 ```
 
 ## Configuration
 
-**Services** are described in [`services.toml`](services.toml):
+**Services** come from two places:
+
+- **The dashboard.** *Add service* takes a URL, and optionally a name (the URL's host by default),
+  the interval, the method, the expected status and the timeout. *Remove* stops the checks.
+  These services live in the database.
+- **[`services.toml`](services.toml)**, for services kept under version control. They carry a
+  lock on the dashboard and are removed from the file, not from the page: a service
+  removed only from the page would come back at the next start. If the file and the page use the
+  same name, the file wins. The file may be empty.
 
 ```toml
 [[services]]
@@ -97,11 +113,17 @@ name = "GitHub API"             # unique
 url = "https://api.github.com"  # http:// or https://
 method = "GET"                  # GET or HEAD
 expected_status = 200
-interval = 30                   # seconds between checks (5..86400)
+interval = 300                  # seconds between checks (5..86400)
 timeout = 5                     # seconds; must be shorter than interval
 ```
 
-A service removed from the file is marked inactive; its history stays in the database.
+A removed service, from either place, is marked inactive and its history stays in the database.
+Adding one with the same name again picks the history up.
+
+There is no authentication: anyone who can open the dashboard can add services, and so make the
+monitor send requests to any URL. Keep it on `127.0.0.1`, as the Compose file does, or behind a
+proxy that asks for a login. The API accepts new services only as `application/json`, so another
+website cannot add them through your browser.
 
 **Settings** come from environment variables or a `.env` file:
 
@@ -118,23 +140,27 @@ A service removed from the file is marked inactive; its history stays in the dat
 
 | Method | Path | Returns |
 |---|---|---|
-| `GET` | `/` | The dashboard (HTML) |
+| `GET` | `/?q=github&window_hours=24` | The dashboard (HTML); `q` keeps only services whose name or URL contains it |
 | `GET` | `/health` | `{"status": "ok"}`, or 503 when the database is unreachable |
 | `GET` | `/api/services?window_hours=24` | Every active service: latest check, uptime %, p95 latency |
-| `GET` | `/api/services/{id}/checks?limit=50` | The latest checks of one service, newest first |
+| `GET` | `/api/services/{id}/checks?limit=50` | The latest checks of one service, newest first, each with `latency_ms` and `ttfb_ms` |
+| `POST` | `/api/services` | Adds a service (JSON body, fields as in `services.toml`): 201, or 409 if the name is taken |
+| `DELETE` | `/api/services/{id}` | Removes a service added through the API: 204, or 409 for one of `services.toml` |
 
 ```json
 {
   "id": 1,
   "name": "GitHub API",
   "url": "https://api.github.com/",
-  "interval_seconds": 30,
+  "interval_seconds": 300,
+  "source": "file",
   "last_ok": true,
   "last_status_code": 200,
   "last_latency_ms": 212.4,
+  "last_ttfb_ms": 201.7,
   "last_error": null,
   "last_checked_at": "2026-12-17T12:00:00Z",
-  "checks": 2880,
+  "checks": 288,
   "uptime_pct": 99.97,
   "p95_latency_ms": 310.2
 }

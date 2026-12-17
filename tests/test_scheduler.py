@@ -140,3 +140,59 @@ async def test_run_forever_checks_each_service_until_cancelled(
 
     # The interval is 30 s, so each service was checked exactly once before the cancel.
     assert sorted(service_id for service_id, _ in store.saved) == [1, 2]
+
+
+async def wait_for_checks(store: MemoryStore, count: int) -> None:
+    async with asyncio.timeout(2):
+        while len(store.saved) < count:
+            store.changed.clear()
+            await store.changed.wait()
+
+
+async def test_services_can_be_added_and_removed_while_running(
+    make_service: ServiceFactory,
+) -> None:
+    store = MemoryStore()
+    scheduler = Scheduler({}, always_up, store)  # no services yet, and it still keeps running
+    task = asyncio.create_task(scheduler.run_forever())
+    await asyncio.sleep(0)
+    assert not task.done()
+
+    scheduler.add(5, make_service("Added", interval=5, timeout=1))
+    await wait_for_checks(store, 1)  # checked right away, not after the first interval
+    scheduler.remove(5)
+    await asyncio.sleep(0.05)
+
+    assert not task.done()  # removing one service does not end the scheduler
+    assert [service_id for service_id, _ in store.saved] == [5]
+
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+
+
+async def test_adding_a_service_again_restarts_its_only_loop(
+    make_service: ServiceFactory,
+) -> None:
+    store = MemoryStore()
+    calls = 0
+
+    async def counting_check(service: ServiceConfig) -> CheckResult:
+        nonlocal calls
+        calls += 1
+        return result(True)
+
+    scheduler = Scheduler({1: make_service("A", interval=5, timeout=1)}, counting_check, store)
+    task = asyncio.create_task(scheduler.run_forever())
+    await wait_for_checks(store, 1)
+
+    scheduler.remove(1)
+    # Restart it with a new config under the same id: one loop, not two.
+    scheduler.add(1, make_service("A", interval=5, timeout=1))
+    await wait_for_checks(store, 2)
+    await asyncio.sleep(0.05)
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+
+    assert calls == 2

@@ -2,14 +2,23 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
+import asyncio
+from collections.abc import AsyncIterator, Awaitable, Callable
 
 import httpx
 
 from service_monitor.catalog import ServiceConfig
 from service_monitor.checker import USER_AGENT, check_service
 
-Handler = Callable[[httpx.Request], httpx.Response]
+Handler = Callable[[httpx.Request], httpx.Response | Awaitable[httpx.Response]]
+ServiceFactory = Callable[..., ServiceConfig]
+
+
+async def slow_body(chunks: int, delay: float) -> AsyncIterator[bytes]:
+    """A body that arrives a chunk at a time, `delay` seconds apart."""
+    for _ in range(chunks):
+        await asyncio.sleep(delay)
+        yield b"x" * 1024
 
 
 def client_for(handler: Handler) -> httpx.AsyncClient:
@@ -36,6 +45,7 @@ async def test_unexpected_status_means_down(service: ServiceConfig) -> None:
     assert not result.ok
     assert result.status_code == 503
     assert result.error == "expected HTTP 200, got 503"
+    assert result.ttfb_ms is not None  # a wrong status is still a response, and it was timed
 
 
 async def test_custom_expected_status(make_service: Callable[..., ServiceConfig]) -> None:
@@ -57,6 +67,52 @@ async def test_timeout_means_down(service: ServiceConfig) -> None:
     assert not result.ok
     assert result.status_code is None
     assert result.error == "timed out after 2s"
+
+
+async def test_measures_time_to_first_byte_and_to_the_full_response(
+    service: ServiceConfig,
+) -> None:
+    # The headers come at once; the body follows in two chunks 50 ms apart.
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, content=slow_body(2, 0.05))
+
+    async with client_for(handler) as client:
+        result = await check_service(client, service)
+
+    assert result.ok
+    assert result.ttfb_ms is not None
+    # The latency includes downloading the body; the time to first byte does not.
+    assert result.latency_ms - result.ttfb_ms >= 70
+
+
+async def test_a_response_trickling_past_the_timeout_is_down(make_service: ServiceFactory) -> None:
+    # Each chunk comes quickly, so no single read would time out, but the body takes 0.5 s in all.
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, content=slow_body(10, 0.05))
+
+    async with client_for(handler) as client:
+        result = await check_service(client, make_service(timeout=0.2))
+
+    assert not result.ok
+    assert result.error == "timed out after 0.2s while downloading the response"
+    assert result.status_code == 200  # the headers did come in time
+    assert result.ttfb_ms is not None
+    assert result.latency_ms < 400  # it gave up at the deadline, not when the body ended
+
+
+async def test_slow_headers_time_out(make_service: ServiceFactory) -> None:
+    async def handler(request: httpx.Request) -> httpx.Response:
+        await asyncio.sleep(1)
+        return httpx.Response(200)
+
+    async with client_for(handler) as client:
+        result = await check_service(client, make_service(timeout=0.1))
+
+    assert not result.ok
+    assert result.error == "timed out after 0.1s"
+    assert result.status_code is None
+    assert result.ttfb_ms is None
+    assert result.latency_ms < 500
 
 
 async def test_connection_error_means_down(service: ServiceConfig) -> None:
